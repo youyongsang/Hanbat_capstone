@@ -30,6 +30,8 @@
 4. 장비 원복: Opal ch1·HT40·20dBm(`run_pair_link.sh OPAL_FIX=1` 참고), MT6000 Windows 프로필 수동 연결 유지, 폰 `termux-wake-lock`.
 5. 장비가 안 될 때 대비: 노트북 재생 `python project/demo/demo_server.py --mt6000 --replay project/.tmp/exp_24g/session_1020_m33/metrics_home24g_1020_m33_cswext.csv` 또는 주소 끝 `#auto`.
 6. 최종결과보고서 1~7장·RISE 결과보고서(12/4 마감) — `캡스톤 디자인/최종보고서_초안.md`(11-19) 이어서.
+   - **11-30 최종결과보고서 hwpx 완성(11쪽)**: 초안 [확인 필요] 정리(제목 = 중간보고서 제목 유지, 1장 = 10/26 면담 의견, 실행파일 = GitHub 링크 6.6절, 역할 분담 확정), 6장 Pi 번들 최신화 반영. 생성기 `캡스톤 디자인/_생성기/최종보고서/build.py`(md → 양식 hwpx, base anaconda python — capstone env엔 Pillow 없음) → `서류제출/작품전시회 다음날까지/5 캡스톤디자인2 최종결과보고서_자원할당해조.hwpx` + `_미리보기.pdf`. 내용 고칠 땐 md 수정 후 재실행. 주의: 글자 바꾼 문단의 `linesegarray`를 안 지우면 한글이 파일을 못 엶, `HAction`은 이 PC COM에서 안 잡혀 그림은 XML(BinData + content.hpf)로 직접 넣음.
+   - **11-30 RISE 결과보고서 완성(3쪽 — 1쪽 결과 보고서 + 수행 보고서 2쪽)**: 내용 `캡스톤 디자인/RISE보고서_초안.md`, 생성기 `_생성기/RISE보고서/build.py`(최종보고서 생성기 함수 재사용, hwp → hwpx → 칸 교체 → hwp·hwpx·pdf) → `서류제출/작품전시회 다음날까지/4. 캡스톤디자인 RISE 미지원 참가작품 결과보고서_자원할당해조.{hwp,hwpx}` + `_미리보기.pdf`. 기본 정보: 컴퓨터공학과·캡스톤디자인Ⅱ·3학점·1·2학기 연계(■), 3명 4학년, 연락처는 10/23 참가 신청서, E-mail은 대표(유용상)만, 날짜 2026.12.4. 사진 칸 = 실험 장비 사진(족자 image2) + 시스템 구성도. **둘 다 서명(인)은 출력 후 직접.**
 
 ## ⭐ 재개 지점 (2026-11-11) — (11-02 재개 지점은 아래, 수집 단계는 끝남)
 
