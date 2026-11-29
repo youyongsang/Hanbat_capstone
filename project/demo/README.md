@@ -73,6 +73,19 @@ bash project/demo/run_dual_demo.sh stop   # 서버 두 개 + Pi iperf3 종료
 `demo_load.py` `demo_api.py` `demo.html` `collect_metrics.py`
 `scaler_params.json` `*_int8_v2.onnx` — 2026-09-02부터 `demo_*.py` 5개 전부 있어야 동작).
 
+**2026-11-30 번들 최신화**: 번들 데모가 10-05~10-08 버전에 멈춰 있어(원인 카드·채널 찾기/5GHz 버튼·'외부' 문구 없음)
+노트북 쪽과 같게 맞췄다. `--mt6000`용으로 `cause_advisor.py` `switch_advisor.py` `channel_candidates.py` `band_steer.py`
+`live_congestion.py`와 MT6000 모델 폴더 `mt6k/`(EE Fixed INT8 + 스케일러)가 추가됐다. 옛 파일은 `archived_demo_20261008/`.
+
+```bash
+# 발표 시연: Pi 에서 MT6000 실시간 판단 (Pi 유선 → MT6000, 폰 2대 MT6000 2.4GHz)
+scp -r project/deploy/raspberry_pi_ap_v2/* capstone@192.168.8.109:~/ap_pi_v2/
+ssh capstone@192.168.8.109
+cd ~/ap_pi_v2 && pkill -f '[d]emo_server.py'
+python3 demo_server.py --mt6000 --iperf-target 192.168.8.109 --s21 <S21 별칭/user@ip> --s26 <S26 별칭/user@ip>
+# 브라우저 http://192.168.8.109:8000/ → '연결확인'으로 AP·폰 SSH 먼저 확인
+```
+
 ```bash
 # 1) 번들 복사 (한 번)
 scp -r project/deploy/raspberry_pi_ap_v2 capstone@<파이IP>:~/demo

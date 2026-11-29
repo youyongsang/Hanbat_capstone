@@ -98,6 +98,8 @@ def parse_args() -> argparse.Namespace:
         default_scaler = here / "scaler_params.json"
     if MT6000:  # MT6000 배포 모델 (2026-10-18, m1~m14) — 점유율에 AP 송신이 포함돼 Opal 모델·스케일러와 섞지 않는다
         mk = PROJECT_ROOT / "checkpoints" / "ap_v2_mt6k_20261018" / "selected"
+        if not mk.exists():  # Pi 번들: 스크립트 옆 mt6k/ 폴더
+            mk = here / "mt6k"
         default_model, default_scaler = mk / "ap_early_exit_fixed_unified_int8_v2.onnx", mk / "scaler_params.json"
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", type=Path, default=default_model,

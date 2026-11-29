@@ -1,0 +1,211 @@
+"""AP 텔레메트리 폴링 → 7-feature → window 12 → ONNX(unified INT8) 추론 루프.
+
+live_congestion.py 와 동일 로직 (victim 프로브 없음). `inference_loop()`가 백그라운드 스레드로
+돌면서 `demo_state._state`를 갱신하고 SSE 구독자에게 `demo_state._broadcast()`로 뿌린다.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections import deque
+from statistics import median
+
+import numpy as np
+import onnxruntime as ort
+
+import demo_state
+try:  # 2026-10-01: 채널 전환 판단·다운링크 우세 표시 (live_congestion.py와 같은 모듈)
+    from scripts.switch_advisor import SwitchAdvisor
+except ImportError:
+    from switch_advisor import SwitchAdvisor
+from demo_state import (
+    ARGS, WINDOW, FEATURES, LABELS, MOVING_AVG_WINDOW,
+    APPoller, calculate_channel_occupancy, calculate_station_deltas,
+    parse_ap_cycle, summarize_stations,
+)
+
+
+def softmax(x: np.ndarray) -> np.ndarray:
+    e = np.exp(x - x.max())
+    return e / e.sum()
+
+
+def occ_label(occ_pct: float) -> int:
+    """라벨 공식(congestion_label_redesign)의 점유율 축 단계 — 앵커 40%=경고 0.25, 55%=혼잡 0.5, 75%=심각 0.75."""
+    return 0 if occ_pct < 40 else 1 if occ_pct < 55 else 2 if occ_pct < 75 else 3
+
+
+def norm(feats: dict, scaler: dict) -> np.ndarray:
+    out = np.empty(len(FEATURES), dtype=np.float32)
+    for i, k in enumerate(FEATURES):
+        lo, hi = scaler[k]["min"], scaler[k]["max"]
+        v = 0.0 if hi == lo else (feats[k] - lo) / (hi - lo)
+        out[i] = min(1.0, max(0.0, v))
+    return out
+
+
+def replay_loop() -> None:
+    """--replay: 수집된 세션 CSV의 7-feature를 라이브와 같은 경로(정규화 → window → ONNX → 표시 히스테리시스 + 전환 판단)로
+    흘려보낸다. CSV의 label(정답)도 화면에 같이 보낸다. 파일 끝에 닿으면 처음부터 반복."""
+    import csv
+    scaler = json.loads(ARGS.scaler.read_text(encoding="utf-8"))
+    sess = ort.InferenceSession(str(ARGS.model), providers=["CPUExecutionProvider"])
+    in_name = sess.get_inputs()[0].name
+    while True:
+        for path in ARGS.replay:
+            rows = list(csv.DictReader(path.open(encoding="utf-8")))
+            win: deque = deque(maxlen=WINDOW); streak: deque = deque(maxlen=ARGS.confirm)
+            confirmed = None; advisor = SwitchAdvisor(band=ARGS.band, iface=os.environ.get("AP_INTERFACE", "wlan0")); events: deque = deque(maxlen=6)
+            for r in rows:
+                t0 = time.time()
+                try:
+                    feats = {k: float(r[k]) for k in FEATURES}
+                except (KeyError, ValueError):
+                    continue
+                clients = int(float(r.get("connected_clients") or 0))
+                truth = r.get("label")
+                win.append(norm(feats, scaler))
+                if len(win) < WINDOW:
+                    with demo_state._lock:
+                        demo_state._state = {"ready": False, "msg": f"재생 {path.name} · 창 채우는 중 {len(win)}/{WINDOW}",
+                                             "features": feats, "clients": clients, "replay": path.name}
+                    demo_state._broadcast(demo_state._state)
+                    time.sleep(max(0.0, ARGS.replay_interval - (time.time() - t0)))
+                    continue
+                outs = sess.run(None, {in_name: np.stack(win)[None, :, :].astype(np.float32)})
+                probs = softmax(np.asarray(outs[0]).reshape(-1))
+                exit_pt = int(np.asarray(outs[1]).reshape(-1)[0]) if len(outs) > 1 else None
+                raw = int(probs.argmax()); streak.append(raw)
+                if len(streak) == ARGS.confirm and len(set(streak)) == 1 and streak[0] != confirmed:
+                    confirmed = streak[0]
+                shown = confirmed if confirmed is not None else raw
+                new_events = []
+                for ev in advisor.update(raw, feats["throughput_mbps"], feats["channel_occupancy_percent"]):
+                    e = {"ts": r.get("timestamp", "")[-8:], "kind": ev.kind, "message": ev.message, "candidates": ev.candidates}
+                    events.appendleft(e); new_events.append(e)
+                with demo_state._lock:
+                    demo_state._state = {
+                        "ready": True, "ts": r.get("timestamp", "")[-8:], "replay": path.name,
+                        "truth": int(float(truth)) if truth not in (None, "") else None, "truth_src": "csv",
+                        "label": shown, "label_name": LABELS[shown], "raw_label": raw, "raw_name": LABELS[raw],
+                        "probs": [round(float(p), 3) for p in probs], "exit": exit_pt, "clients": clients,
+                        "features": feats, "load": dict(demo_state._load_state),
+                        "switch_active": advisor.active, "downlink": advisor.downlink_dominant(),
+                        "persist_sent": advisor.persist_sent, "events": list(events), "new_events": new_events, "band": ARGS.band,
+                    }
+                demo_state._broadcast(demo_state._state)
+                time.sleep(max(0.0, ARGS.replay_interval - (time.time() - t0)))
+
+
+def inference_loop() -> None:
+    if ARGS.replay:
+        return replay_loop()
+    scaler = json.loads(ARGS.scaler.read_text(encoding="utf-8"))
+    sess = ort.InferenceSession(str(ARGS.model), providers=["CPUExecutionProvider"])
+    in_name = sess.get_inputs()[0].name
+    poller = APPoller()
+
+    win: deque = deque(maxlen=WINDOW)
+    occ_h: deque = deque(maxlen=3)
+    retx_h: deque = deque(maxlen=MOVING_AVG_WINDOW)
+    pkts_h: deque = deque(maxlen=MOVING_AVG_WINDOW)
+    rssi_h: deque = deque(maxlen=MOVING_AVG_WINDOW)
+    streak: deque = deque(maxlen=ARGS.confirm)
+
+    prev_st = prev_active = prev_busy = prev_rssi = prev_time = None
+    last_id = -1
+    confirmed = None
+    stale_since = time.time()
+    advisor = SwitchAdvisor(band=ARGS.band, iface=os.environ.get("AP_INTERFACE", "wlan0"))
+    events: deque = deque(maxlen=6)   # 최근 알림 (화면 경보판용)
+
+    while True:
+        cyc = poller.wait_for_new_cycle(last_id)
+        if cyc is None:
+            if time.time() - stale_since > 15:   # 2026-10-06: 6→15초 — 부하 중 폴링이 몇 초 늦는 것만으로 "AP 응답 없음"이 깜빡이던 것 완화
+                with demo_state._lock:
+                    demo_state._state = {"ready": False, "msg": f"AP 응답 없음 (재연결 {poller.reconnects}회)"}
+                demo_state._broadcast(demo_state._state)
+            continue
+        stale_since = time.time()
+        last_id, text = cyc
+        station, survey = parse_ap_cycle(text)
+        if station is None:
+            # 2026-10-06: 이 대역에 붙은 기기가 하나도 없으면 station 파싱이 None — 예전엔 조용히 건너뛰어 화면이
+            # "시작 중"에 멈췄다(서버 두 개 리허설에서 5GHz 쪽). 대기 상태를 알리고, 기기가 다시 붙으면 창을 새로 채운다.
+            win.clear(); prev_st = prev_active = prev_busy = prev_rssi = prev_time = None
+            with demo_state._lock:
+                demo_state._state = {"ready": False, "msg": "이 대역에 접속한 기기 없음 · 대기", "clients": 0, "band": ARGS.band}
+            demo_state._broadcast(demo_state._state)
+            continue
+        cur_active, cur_busy, *_ = survey
+        now = time.time()
+
+        # summarize_stations는 2026-09-12 feature 실험으로 6-tuple 반환(expected
+        # throughput/MCS 추가) — 데모는 아직 7-feature 그대로라 뒤 2개는 무시.
+        signal_avg, n_clients, _mn, bitrate_mean, _exp_thr, _mcs = summarize_stations(station, prev_st)
+        occ_raw, _ = calculate_channel_occupancy(prev_active, prev_busy, cur_active, cur_busy)
+        occ_h.append(occ_raw)
+        occ = median(occ_h)
+
+        rx_d, tx_d, retr_d, fail_d, pkts_d = calculate_station_deltas(prev_st, station)
+        elapsed = (now - prev_time) if prev_time else 0.0
+        thr = round((rx_d + tx_d) * 8 / elapsed / 1e6, 2) if elapsed > 0 else 0.0
+
+        retx_h.append(retr_d + fail_d)
+        pkts_h.append(pkts_d)
+        denom = sum(retx_h) + sum(pkts_h)
+        retry = round(sum(retx_h) / denom, 4) if denom >= 50 else 0.0
+
+        rssi = signal_avg
+        rssi_d = 0.0 if prev_rssi is None else rssi - prev_rssi
+        rssi_h.append(rssi)
+        rssi_ma = sum(rssi_h) / len(rssi_h)
+
+        feats = {
+            "throughput_mbps": thr, "channel_occupancy_percent": round(occ, 2),
+            "tx_retry_ratio": retry, "rssi_dbm": round(rssi, 2),
+            "rssi_delta_db": round(rssi_d, 2), "rssi_moving_avg_dbm": round(rssi_ma, 2),
+            "sta_tx_bitrate_mean": round(bitrate_mean, 1),
+        }
+        prev_st, prev_active, prev_busy = station, cur_active, cur_busy
+        prev_rssi, prev_time = rssi, now
+        win.append(norm(feats, scaler))
+
+        if len(win) < WINDOW:
+            with demo_state._lock:
+                demo_state._state = {"ready": False, "msg": f"창 채우는 중 {len(win)}/{WINDOW}",
+                          "features": feats, "clients": n_clients}
+            demo_state._broadcast(demo_state._state)
+            continue
+
+        x = np.stack(win)[None, :, :].astype(np.float32)
+        outs = sess.run(None, {in_name: x})
+        probs = softmax(np.asarray(outs[0]).reshape(-1))
+        exit_pt = int(np.asarray(outs[1]).reshape(-1)[0]) if len(outs) > 1 else None
+        raw = int(probs.argmax())
+        streak.append(raw)
+        if len(streak) == ARGS.confirm and len(set(streak)) == 1 and streak[0] != confirmed:
+            confirmed = streak[0]
+        shown = confirmed if confirmed is not None else raw
+        new_events = []
+        for ev in advisor.update(raw, feats["throughput_mbps"], feats["channel_occupancy_percent"]):
+            e = {"ts": time.strftime("%H:%M:%S"), "kind": ev.kind, "message": ev.message, "candidates": ev.candidates}
+            events.appendleft(e); new_events.append(e)
+
+        with demo_state._lock:
+            demo_state._state = {
+                "ready": True, "ts": time.strftime("%H:%M:%S"),
+                # 2026-10-08 정답 비교 패널(A안): 라벨 공식의 점유율 축만으로 낸 단계(앵커 40/55/75%). 업링크 시연에선 심각이
+                # 거의 점유율 원인이라 실측 정답에 가깝다. B안(victim 프로브 실측)을 붙이면 truth_src가 "probe"로 바뀐다.
+                "truth": occ_label(feats["channel_occupancy_percent"]), "truth_src": "occupancy",
+                "label": shown, "label_name": LABELS[shown],
+                "raw_label": raw, "raw_name": LABELS[raw],
+                "probs": [round(float(p), 3) for p in probs],
+                "exit": exit_pt, "clients": n_clients,
+                "features": feats, "load": dict(demo_state._load_state),
+                "switch_active": advisor.active, "downlink": advisor.downlink_dominant(),
+                "persist_sent": advisor.persist_sent, "events": list(events), "new_events": new_events, "band": ARGS.band,
+            }
+        demo_state._broadcast(demo_state._state)

@@ -86,8 +86,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--band", choices=("24g", "5g"), default=BAND,
                    help="24g=2.4GHz(wlan0, 24세션 모델) | 5g=5GHz(wlan1, 80+40MHz 혼합 모델·5GHz 스케일러). 환경변수 DEMO_BAND도 가능")
     if MT6000:   # 2026-10-18 MT6000 배포 모델(m1~m14) — 점유율에 AP 송신이 포함돼 Opal 모델·스케일러와 섞지 않는다
-        mk = PROJECT_ROOT / "checkpoints" / "ap_v2_mt6k_20261018" / "selected"
-        dm, ds = mk / MODEL_NAME, mk / "scaler_params.json"
+        mk = PROJECT_ROOT / "checkpoints" / "ap_v2_mt6k_20261018" / "selected"   # Pi 번들에선 옆의 mt6k/ 폴더
+        dm, ds = _resolve(mk / MODEL_NAME, "mt6k/" + MODEL_NAME), _resolve(mk / "scaler_params.json", "mt6k/scaler_params.json")
     elif BAND == "5g":   # 2026-10-05 5GHz 시연 모델. Pi 번들에선 옆의 5g/ 폴더
         dm = _resolve(PROJECT_ROOT / "checkpoints" / "ap_v2_5g_mixed_20261005" / "selected" / MODEL_NAME, "5g/" + MODEL_NAME)
         ds = _resolve(PROJECT_ROOT / "checkpoints" / "ap_v2_5g_mixed_20261005" / "selected" / "scaler_params.json", "5g/scaler_params.json")
