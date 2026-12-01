@@ -55,6 +55,8 @@ def switch_candidates(ev, cause: dict, runner, steer=None) -> list[str]:
         return [f"채널 전환 보류 — 원인 {cause['cause']}: {cause['action']}"]
     if runner is None:
         return ["외부 간섭 — 전환 후보 실측 (재생 모드라 생략)"]
+    if not getattr(ARGS, "auto_find", False):   # 12-02: 자동 실측이 채널을 옮겨 다니며 연결을 끊어서 기본은 버튼으로만
+        return ["외부 간섭 — '더 나은 채널 찾기'를 눌러 후보 채널을 재 보세요"]
     if runner.start():
         return ["외부 간섭 — 전환 후보 실측 시작 (약 90초)"]
     return [f"외부 간섭 — 후보 실측 쿨다운 {runner.cooldown_left():.0f}초 남음. 지난 결과: {runner.text() or '-'}"]

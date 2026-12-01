@@ -100,6 +100,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--apply-switch", action="store_true",
                    help="--mt6000: 전환 권고가 나면 실제로 CSA 전환 (기본은 명령 후보만 표시)")
     p.add_argument("--gen-cooldown", type=float, default=600, help="--mt6000: 전환 후보 실측 뒤 다시 안 돌리는 초")
+    p.add_argument("--auto-find", action="store_true",
+                   help="--mt6000: 전환 알림(외부 간섭)이 나면 후보 채널 실측을 자동 시작 (12-02부터 기본 꺼짐 — 실측이 공유기를 "
+                        "후보 채널로 잠깐씩 옮겨서 노트북·폰 연결이 끊겼음. 기본은 화면 '더 나은 채널 찾기' 버튼으로만)")
     p.add_argument("--apply-steer", action="store_true",
                    help="--mt6000: 원인이 우리 부하면 2.4GHz에서 가장 많이 쓰는 기기를 실제로 5GHz로 옮김 (기본은 후보만 표시)")
     p.add_argument("--steer-keep", nargs="*", default=[], help="--mt6000: 5GHz로 옮기면 안 되는 기기 MAC")
