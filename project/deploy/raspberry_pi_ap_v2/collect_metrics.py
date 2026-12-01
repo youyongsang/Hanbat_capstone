@@ -218,7 +218,7 @@ class APPoller:
         f"echo '{SURVEY_BEGIN}'; "
         f"iw dev {INTERFACE} survey dump; "
         f"echo '{CYCLE_END}'; "
-        f"sleep 0.5; "
+        f"sleep 0.5 2>/dev/null || sleep 1; "   # 12-02: MT6000 busybox는 0.5를 거부 → 쉬지 않고 돌며 AP CPU를 먹었음
         f"done"
     )
 

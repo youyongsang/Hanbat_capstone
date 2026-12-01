@@ -31,11 +31,13 @@ iperf3 -s 서버(포트 2개)는 서버 시작 시 --iperf-target 이 로컬이�
 
 from __future__ import annotations
 
+import signal
 import subprocess
 import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+import demo_state
 from demo_state import ARGS, PHONES
 from demo_inference import inference_loop
 from demo_load import set_phone_load
@@ -74,6 +76,10 @@ def main() -> None:
     print(f"모델 : {ARGS.model.name}")
     print(f"폰   : s21={ARGS.s21}  s26={ARGS.s26}")
 
+    def _term(*_a):   # 12-02: pkill(SIGTERM)에도 finally 정리가 돌게
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
+
     threading.Thread(target=inference_loop, daemon=True).start()
 
     srv = ThreadingHTTPServer((ARGS.host, ARGS.port), Handler)
@@ -88,6 +94,9 @@ def main() -> None:
             set_phone_load(name, "off")
         for p in iperf_procs:
             p.terminate()
+        poller = getattr(demo_state, "_poller", None)
+        if poller is not None:
+            poller.stop()
 
 
 if __name__ == "__main__":

@@ -169,6 +169,7 @@ def inference_loop() -> None:
     sess = ort.InferenceSession(str(ARGS.model), providers=["CPUExecutionProvider"])
     in_name = sess.get_inputs()[0].name
     poller = APPoller()
+    demo_state._poller = poller   # 12-02: 서버 종료 때 AP 측정 SSH를 같이 끊으려고(안 끊으면 AP 안 반복문이 남아 CPU를 먹음)
 
     win: deque = deque(maxlen=WINDOW)
     occ_h: deque = deque(maxlen=3)
