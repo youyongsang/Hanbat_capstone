@@ -467,7 +467,7 @@ function step(){
     const sev = b.streak.filter(v => v === 3).length;
     if (!b.sw && sev >= 2) { b.sw = true; b.quiet = 0; }
     else if (b.sw) { b.quiet = raw === 3 ? 0 : b.quiet + 1; if (b.quiet >= 30) b.sw = false; }
-    b.hist.push({ t: clock, s: b.score, load: load > 0 });
+    b.hist.push({ t: clock, s: b.score, o: on.length ? b.score * 90 : null, load: load > 0 });   // 연습 모드 점유율 = 하단 '채널 사용'과 같은 근사
     while (b.hist.length && b.hist[0].t < clock - WINDOW_S) b.hist.shift();
     b.n = on.length; b.load = load;
   }
@@ -493,6 +493,17 @@ function paint(){
   }
   document.body.dataset.move = BANDS['24'].sw ? '1' : '0';
 }
+// 12-02: 실측 점유율 선. 라벨 공식의 점유율 앵커(40/55/75%)를 단계 띠 경계에 맞춰서, 선이 놓인 띠 = 점유율로 본 정답 단계
+const OCC_PTS = [[0, 0], [40, .25], [55, .5], [75, .75], [100, 1]];
+function occY(o){
+  if (o == null) return null;
+  o = Math.max(0, Math.min(100, o));
+  for (let i = 1; i < OCC_PTS.length; i++){
+    const [x0, y0] = OCC_PTS[i - 1], [x1, y1] = OCC_PTS[i];
+    if (o <= x1) return y0 + (y1 - y0) * (o - x0) / (x1 - x0);
+  }
+  return 1;
+}
 function drawChart(b){
   const cv = b.el.querySelector('canvas'), ctx = cv.getContext('2d');
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
@@ -517,6 +528,23 @@ function drawChart(b){
     let pen = false;
     b.hist.forEach(p => { if (p.s == null){ pen = false; return; } pen ? ctx.lineTo(x(p.t), y(p.s)) : ctx.moveTo(x(p.t), y(p.s)); pen = true; });
     ctx.stroke();
+    // 실측 점유율 (점선)
+    if (b.hist.some(p => p.o != null)){
+      const occC = css('--ink-2');
+      ctx.save(); ctx.strokeStyle = occC; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath();
+      pen = false;
+      b.hist.forEach(p => { const v = p.s == null ? null : occY(p.o); if (v == null){ pen = false; return; } pen ? ctx.lineTo(x(p.t), y(v)) : ctx.moveTo(x(p.t), y(v)); pen = true; });
+      ctx.stroke(); ctx.restore();
+      // 범례 (오른쪽 위)
+      ctx.font = `600 12px ${font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+      const t2 = '실측 채널 사용', t1 = '모델 판단', yy = T + 10;
+      let xr = L + w - 6;
+      ctx.fillStyle = ink3; ctx.fillText(t2, xr, yy); xr -= ctx.measureText(t2).width + 6;
+      ctx.save(); ctx.strokeStyle = occC; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(xr - 20, yy); ctx.lineTo(xr, yy); ctx.stroke(); ctx.restore();
+      xr -= 34;
+      ctx.fillStyle = ink3; ctx.fillText(t1, xr, yy); xr -= ctx.measureText(t1).width + 6;
+      ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(xr - 20, yy); ctx.lineTo(xr, yy); ctx.stroke();
+    }
   }
 }
 
@@ -722,7 +750,7 @@ function connectBand(k){
     pushCmp(b, st.truth, raw);
     b.streak.push(raw); if (b.streak.length > 3) b.streak.shift();
     if (b.streak.length === 3 && b.streak.every(v => v === raw)) b.shown = raw;
-    b.hist.push({ t: now(), s: b.score, load: b.load > 0 });
+    b.hist.push({ t: now(), s: b.score, o: b.occ, load: b.load > 0 });
     paintDevs(); paintChip();
   };
 }
