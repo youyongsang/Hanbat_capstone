@@ -116,6 +116,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--mt6000", action="store_true",
                    help="MT6000(순정 OpenWrt): 인터페이스 phy0-ap0 · MT6000 배포 모델 · 원인 3분류 · 전환 명령 후보 생성")
     p.add_argument("--no-cause", action="store_true", help="원인 3분류·전환 후보 생성 끄기")
+    p.add_argument("--min-interval", type=float, default=1.0, help="폴링 최소 간격 초 (학습 데이터 약 1초)")
     p.add_argument("--gen-cooldown", type=float, default=600,
                    help="전환 후보 실측 뒤 이만큼 초 동안 다시 안 돌림 (스캔·CSA로 AP가 잠깐 채널을 비우므로)")
     p.add_argument("--margin", type=float, default=15.0, help="최선 후보 외부 몫이 지금보다 이만큼 pt 낮아야 전환 권고")
@@ -197,6 +198,8 @@ def main() -> None:
 
     try:
         while True:
+            if prev_time is not None:   # 12-02: 학습 데이터처럼 약 1초 간격 (MT6000 busybox는 'sleep 0.5'를 거부해 원격 루프가 0.2초로 돎)
+                time.sleep(max(0.0, prev_time + args.min_interval - time.time()))
             cycle = poller.wait_for_new_cycle(last_cycle_id)
             if cycle is None:
                 print(f"  AP 폴링 대기 (재연결 {poller.reconnects}회)...")

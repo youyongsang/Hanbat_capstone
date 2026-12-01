@@ -112,6 +112,9 @@ def parse_args() -> argparse.Namespace:
                    help="AP 대신 수집된 세션 CSV를 순서대로 반복 재생 (2026-10-01, AP 없이 화면 시연·점검용). "
                         "부하 버튼은 실제 폰에만 작동하므로 재생 중엔 그래프에 영향 없음.")
     p.add_argument("--replay-interval", type=float, default=1.0, help="재생 시 한 행당 초 (기본 1.0)")
+    p.add_argument("--min-interval", type=float, default=1.0,
+                   help="실시간 폴링 최소 간격 초 (12-02: MT6000 busybox는 'sleep 0.5'를 거부해 원격 루프가 0.2초로 돌았음 — "
+                        "학습 데이터 간격 약 1초에 맞춤)")
     return p.parse_args()
 
 

@@ -176,6 +176,8 @@ def inference_loop() -> None:
         demo_state._actions = {"runner": runner, "steer": steer}
 
     while True:
+        if prev_time is not None:   # 12-02: 학습 데이터처럼 약 1초 간격 (MT6000 원격 루프는 sleep 없이 0.2초로 돎)
+            time.sleep(max(0.0, prev_time + ARGS.min_interval - time.time()))
         cyc = poller.wait_for_new_cycle(last_id)
         if cyc is None:
             if time.time() - stale_since > 15:   # 2026-10-06: 6→15초 — 부하 중 폴링이 몇 초 늦는 것만으로 "AP 응답 없음"이 깜빡이던 것 완화
