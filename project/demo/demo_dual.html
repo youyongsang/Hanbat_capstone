@@ -90,7 +90,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);gap:0;m
 .b-cnt b{color:var(--ink)}
 .b-state{display:flex;flex-direction:column;gap:6px}
 .b-state .lead{font-size:15px;color:var(--ink-2);margin:0}
-.b-state h2{font-size:clamp(34px,min(4.2vw,7vh),64px);line-height:1.06;letter-spacing:-.035em;font-weight:800;margin:0;
+.b-state h2{font-size:clamp(28px,min(3.2vw,5.2vh),46px);line-height:1.06;letter-spacing:-.035em;font-weight:800;margin:0;
   color:var(--lv-t);transition:color .6s var(--ease)}
 .band[data-idle="1"] .b-state h2{color:var(--ink-3)}
 .b-state .desc{font-size:clamp(15px,2vh,18px);margin:0;color:var(--ink-2);min-height:1.45em}
@@ -326,14 +326,14 @@ function bandHTML(key){
         <span class="pill alert"><i class="ic-b i-swap" aria-hidden="true"></i>다른 대역으로 옮겨야 해요</span>
         <span class="pill ok">옮겨 온 기기도 여유롭게 쓰는 중</span>
       </div>
-      ${key === '24' ? `
-      <div class="cause" id="cause24">
+      <div class="cause" id="cause${key}">
         <div class="cause-h"><span class="k">원인</span><b class="causeWord"></b></div>
         <div class="air" aria-hidden="true"><div class="own"></div><div class="ext"></div></div>
         <div class="air-l"><span><i style="background:var(--ink-2)"></i>우리 기기 <b class="ownPct">0%</b></span>
           <span><i style="background:var(--lv)"></i>외부 와이파이 <b class="extPct">0%</b></span><span class="airCh">전파를 쓴 시간 비율</span></div>
         <p class="act causeAct"></p>
       </div>
+      ${key === '24' ? `
       <div class="acts">
         <button class="act-b" id="btnChan" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>더 나은 채널 찾기</span></button>
         <button class="act-b" id="btn5g" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>5GHz로 옮길 기기 찾기</span></button>
@@ -636,18 +636,20 @@ function paintActs24(adv){
   b5.querySelector('span').textContent = sGo ? `기기(${s5.sta.slice(-5).replace(':', '')}) 5GHz로 옮기기` : '5GHz로 옮길 기기 찾기';
   bc.disabled = b5.disabled = !!busy;
 }
-function paintCause24(st){
-  const el = BANDS['24'].el, adv = (st && st.advice) || {};
-  el.dataset.acts = st && st.actions ? '1' : '0';
+function paintCause(k, st){   // 12-02: 2.4GHz(원인·버튼) + 5GHz(전파 사용 막대·원인 — 5GHz 서버도 MT6000 카운터로 계산)
+  const el = BANDS[k].el, adv = (st && st.advice) || {};
+  el.dataset.acts = k === '24' && st && st.actions ? '1' : '0';
   const on = !!adv.cause;
   el.dataset.cause = on ? '1' : '0';
-  const alertEl = el.querySelector('.pill.alert');
-  alertEl.lastChild.textContent = on && ALERT[adv.cause] ? ALERT[adv.cause] : '다른 대역으로 옮겨야 해요';
-  el.querySelector('.gen').textContent = genText(adv.gen || {});
-  paintActs24(adv);
+  if (k === '24') {
+    const alertEl = el.querySelector('.pill.alert');
+    alertEl.lastChild.textContent = on && ALERT[adv.cause] ? ALERT[adv.cause] : '다른 대역으로 옮겨야 해요';
+    el.querySelector('.gen').textContent = genText(adv.gen || {});
+    paintActs24(adv);
+  }
   const air = adv.air || (on ? { own: adv.own, ext: adv.ext } : null);
   el.dataset.air = air ? '1' : '0';
-  if (air && air.channel) el.querySelector('.b-name span').textContent = `ch ${air.channel} · 기존 공유기 대역`;
+  if (air && air.channel) el.querySelector('.b-name span').textContent = `ch ${air.channel} · ${k === '24' ? '기존 공유기 대역' : '옮겨 갈 대역'}`;
   if (!air) return;
   if (on) {
     const [w, a] = CAUSE[adv.cause] || [adv.cause, adv.action || ''];
@@ -686,7 +688,7 @@ function connectBand(k){
       else if (sr && !(p.remain > 0) && t - (p.endedAt || 0) > 6){ p.rate = sr; p.remain = 1; p.total = 0; p.extern = true; }   // 다른 화면이 건 부하 (방금 끝낸 것의 늦은 신호는 무시)
     }
     b.load = Object.values(PHONES).filter(p => p.band === k && p.remain > 0).reduce((a, p) => a + p.rate, 0);
-    if (k === '24') paintCause24(st.ready ? st : null);
+    paintCause(k, st.ready ? st : null);
     if (!st.ready){
       b.n = st.clients || 0; b.msg = st.msg || '준비 중'; b.sw = false;   // b.n = 대역 전체 접속 수(노트북 포함, 상태 표시 여부용)
       b.hist.push({ t: now(), s: null, load: false });
