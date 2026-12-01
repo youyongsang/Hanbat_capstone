@@ -39,6 +39,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):  # noqa: N802
         if self.path == "/" or self.path.startswith("/?"):
+            # 12-02: 실시간 MT6000(2.4GHz) 서버는 첫 화면을 비교 화면(/dual)으로 — 시연은 듀얼 한 화면으로 한다.
+            # 단일 화면은 /single 에 남겨 둠(재생 모드·Opal은 지금처럼 단일 화면).
+            dual = demo_state.ARGS.mt6000 and not demo_state.ARGS.replay
+            self._send(200, (HERE / ("demo_dual.html" if dual else "demo.html")).read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/single" or self.path.startswith("/single?"):
             self._send(200, (HERE / "demo.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/dual" or self.path.startswith("/dual?"):
             # 2026-10-06: 2.4GHz·5GHz 비교 화면 — 이 서버(보통 :8000, 2.4GHz)와 옆 서버(:8001, 5GHz)를 한 화면에.
