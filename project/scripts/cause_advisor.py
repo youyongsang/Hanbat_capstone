@@ -226,7 +226,8 @@ class CandidateRunner:
         if s["applying"]:
             return f"{s.get('target', '')}(으)로 채널 전환 중"
         if s["state"] == "running":
-            return f"전환 후보 실측 중 ({s['elapsed_s']}초 경과, 약 90초 — 후보 채널을 잠깐 다녀옴)"
+            return (f"전환 후보 실측 중 ({s['elapsed_s']}초 경과, 약 90초 — 후보 채널을 잠깐 다녀옴)" if self.verify
+                    else f"주변 채널 스캔 중 ({s['elapsed_s']}초 경과, 약 30초)")
         if s["state"] == "error":
             return f"전환 후보 생성 실패: {s['error']}"
         if s["state"] != "done" or "target" not in s:

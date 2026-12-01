@@ -100,6 +100,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--apply-switch", action="store_true",
                    help="--mt6000: 전환 권고가 나면 실제로 CSA 전환 (기본은 명령 후보만 표시)")
     p.add_argument("--gen-cooldown", type=float, default=600, help="--mt6000: 전환 후보 실측 뒤 다시 안 돌리는 초")
+    p.add_argument("--find-verify", type=int, default=0,
+                   help="--mt6000: '찾기'에서 상위 후보 N개 채널로 실제로 옮겨 가 재 봄 (12-02부터 기본 0 = 스캔만 — 옮겨 다니는 동안 "
+                        "노트북·폰 연결이 끊겼음. 연구용 정확도가 필요하면 2)")
     p.add_argument("--auto-find", action="store_true",
                    help="--mt6000: 전환 알림(외부 간섭)이 나면 후보 채널 실측을 자동 시작 (12-02부터 기본 꺼짐 — 실측이 공유기를 "
                         "후보 채널로 잠깐씩 옮겨서 노트북·폰 연결이 끊겼음. 기본은 화면 '더 나은 채널 찾기' 버튼으로만)")

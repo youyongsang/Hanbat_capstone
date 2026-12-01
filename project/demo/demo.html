@@ -608,7 +608,7 @@ document.addEventListener('DOMContentLoaded', () => {
 function paintCause(adv){
   const gen = adv.gen || {};
   let gt = '';
-  if (gen.state === 'running') gt = `더 한산한 채널을 찾는 중이에요… ${gen.elapsed_s || 0}초 (잠깐 다른 채널을 다녀와요)`;
+  if (gen.state === 'running') gt = `더 한산한 채널을 찾는 중이에요… ${gen.elapsed_s || 0}초 (주변 채널을 듣는 중)`;
   else if (gen.state === 'done' && gen.target) gt = gen.switch
     ? `ch${gen.current_channel} → ${gen.target} 로 옮기면 외부 몫 ${Math.round(gen.current_ext)}% → 약 ${Math.max(0, Math.round(gen.current_ext - gen.drop_pt))}% (${gen.verified ? '직접 재 봄' : '스캔 예상'})${gen.applied ? ' · 옮겼어요' : ''}`
     : `지금보다 확실히 나은 채널이 없어 그대로 둬요 (최선 ${gen.target}, −${gen.drop_pt}pt)`;

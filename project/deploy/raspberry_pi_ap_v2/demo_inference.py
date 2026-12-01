@@ -189,7 +189,8 @@ def inference_loop() -> None:
     def on_gen_done(r) -> None:
         e = {"ts": time.strftime("%H:%M:%S"), "kind": "candidates", "message": r.text(), "candidates": []}
         events.appendleft(e)
-    runner = CandidateRunner(cooldown_s=ARGS.gen_cooldown, apply=ARGS.apply_switch, on_done=on_gen_done) if ARGS.mt6000 else None
+    runner = CandidateRunner(cooldown_s=ARGS.gen_cooldown, verify=ARGS.find_verify, apply=ARGS.apply_switch,
+                             on_done=on_gen_done) if ARGS.mt6000 else None
     steer = SteerRunner(apply=ARGS.apply_steer, keep=ARGS.steer_keep, on_done=on_gen_done) if ARGS.mt6000 else None
     if ARGS.mt6000:
         demo_state._actions = {"runner": runner, "steer": steer}
