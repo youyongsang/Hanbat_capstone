@@ -263,6 +263,33 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
 }
+/* 정답 비교 서랍 (10-08 /dual에서 12-02 메인 화면으로 옮김, 2.4GHz 한 대역. 정답 = 라벨 공식의 점유율 축) */
+.drawer{position:fixed;top:0;right:0;bottom:0;z-index:40;width:min(420px,88vw);background:var(--surface);
+  box-shadow:-12px 0 32px color-mix(in oklab,var(--ink) 0%,transparent);transform:translateX(100%);
+  transition:transform .5s var(--ease),box-shadow .5s var(--ease)}
+body[data-drawer="1"] .drawer{transform:none;box-shadow:-12px 0 32px color-mix(in oklab,var(--ink) 18%,transparent)}
+.dr-body{height:100%;overflow:auto;display:flex;flex-direction:column;padding:18px 20px 16px;gap:14px}
+.wing{position:absolute;top:50%;right:100%;transform:translateY(-50%);width:40px;height:150px;border:0;cursor:pointer;
+  border-radius:16px 0 0 16px;background:var(--ink);color:var(--on-ink);display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:8px;padding:0;box-shadow:-6px 4px 16px color-mix(in oklab,var(--ink) 22%,transparent);
+  transition:width .25s var(--ease),background-color .2s}
+.wing:hover{width:46px}
+.wing .w-t{writing-mode:vertical-rl;font-weight:700;font-size:14px;letter-spacing:.08em}
+.wing .w-a{font-size:16px;line-height:1;transition:transform .5s var(--ease)}
+body[data-drawer="1"] .wing .w-a{transform:rotate(180deg)}
+.dr-head h3{margin:0;font-size:20px;letter-spacing:-.02em}
+.dr-note{font-size:13px;color:var(--ink-2);margin:0;line-height:1.5}
+.dr-band{border:1px solid var(--line);border-radius:16px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.dr-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.dr-top b{font-size:18px}
+.dr-acc{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.dr-acc small{font-size:13px;color:var(--ink-3);font-weight:600;margin-left:3px}
+.dr-sub{font-size:13px;color:var(--ink-2);display:flex;gap:4px 14px;flex-wrap:wrap}
+.strip{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;gap:8px;font-size:12px;color:var(--ink-3)}
+.strip canvas{position:static;width:100%;height:16px;border-radius:4px}
+.dr-err{font-size:13px;color:var(--ink-2);min-height:1.4em}
+.dr-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.dr-legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 </style>
 </head>
 <body data-lv="0">
@@ -340,6 +367,24 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
   </section>
 
 </div>
+
+<aside class="drawer" id="drawer" aria-label="정답과 예측 비교">
+  <button class="wing" id="drTab" type="button" aria-controls="drawer" aria-expanded="false" aria-label="정답 비교 열기/닫기">
+    <span class="w-a" aria-hidden="true">‹</span><span class="w-t">정답 비교</span></button>
+  <div class="dr-body">
+    <div class="dr-head"><h3>정답 비교</h3></div>
+    <p class="dr-note" id="drNote"></p>
+    <div class="dr-band" id="drBand">
+      <div class="dr-top"><b>2.4GHz</b><span class="dr-acc"><span class="acc">—</span><small>최근 60초 일치</small></span></div>
+      <div class="dr-sub"><span>누적 <b class="cum">—</b></span><span>비교한 순간 <b class="cnt2">0</b></span><span>한 단계 차이까지 <b class="near">—</b></span></div>
+      <div class="strip"><span>정답</span><canvas class="st-t"></canvas></div>
+      <div class="strip"><span>예측</span><canvas class="st-p"></canvas></div>
+      <div class="dr-err"></div>
+    </div>
+    <div class="dr-legend"><span><i style="background:var(--l0)"></i>정상</span><span><i style="background:var(--l1)"></i>경고</span>
+      <span><i style="background:var(--l2)"></i>혼잡</span><span><i style="background:var(--l3)"></i>심각</span><span>· 위 띠=정답, 아래 띠=예측, 최근 90초</span></div>
+  </div>
+</aside>
 
 <script>
 const RATES = [10, 20, 30, 40];
@@ -717,6 +762,8 @@ if (SIM){
     chip.textContent = (st.replay ? `재생 모드 · ${st.replay}` : (st.ready ? '실시간' : (st.msg || '준비 중'))) + (st.band ? ` · ${st.band === '5g' ? '5GHz' : '2.4GHz'}` : '');
     if (!st.ready){ $('desc').textContent = st.msg && st.msg.includes('AP') ? '공유기 응답을 기다리고 있어요.' : '측정을 준비하고 있어요.'; return; }
     const adv = st.advice || {};
+    if (st.truth_src) CMP.src = st.truth_src;
+    pushCmp(st.truth, st.raw_label);   // 12-02 정답 비교 서랍
     const known = !!adv.cause;   // 원인을 아는 AP(MT6000)이고 지금 경고 이상
     document.body.dataset.switch = st.switch_active && (!known || adv.cause === '외부') ? '1' : '0';
     document.body.dataset.noswitch = st.switch_active && known && adv.cause === '약한 기기' ? '1' : '0';
@@ -728,6 +775,53 @@ if (SIM){
   };
 }
 document.fonts.ready.then(drawChart);
+/* ---------- 정답 비교 서랍 (12-02, /dual에서 옮김) ---------- */
+const CMP = { win: 60, list: [], n: 0, ok: 0, near: 0, src: 'occupancy' };
+const tnow = () => performance.now() / 1000;
+function pushCmp(truth, pred){
+  if (truth == null || pred == null) return;
+  CMP.list.push({ t: tnow(), truth, pred });
+  CMP.n++; if (truth === pred) CMP.ok++; if (Math.abs(truth - pred) <= 1) CMP.near++;
+}
+function paintDrawer(){
+  if (document.body.dataset.drawer !== '1') return;
+  const el = $('drBand'), lv = [css('--l0'), css('--l1'), css('--l2'), css('--l3')], t = tnow();
+  while (CMP.list.length && CMP.list[0].t < t - 90) CMP.list.shift();
+  const rec = CMP.list.filter(c => c.t >= t - CMP.win);
+  const pct = (a, n) => n ? `${Math.round(a / n * 100)}%` : '—';
+  el.querySelector('.acc').textContent = pct(rec.filter(c => c.truth === c.pred).length, rec.length);
+  el.querySelector('.cum').textContent = pct(CMP.ok, CMP.n);
+  el.querySelector('.near').textContent = pct(CMP.near, CMP.n);
+  el.querySelector('.cnt2').textContent = CMP.n;
+  const errs = {}; rec.forEach(c => { if (c.truth !== c.pred){ const k = `${NAMES[c.truth]}→${NAMES[c.pred]}`; errs[k] = (errs[k] || 0) + 1; } });
+  const top = Object.entries(errs).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  el.querySelector('.dr-err').textContent = !rec.length ? '측정 준비 중이에요.'
+    : top.length ? `틀린 순간: ${top.map(([e, n]) => `정답 ${e.replace('→', ' → 예측 ')} ${n}번`).join(', ')}` : '최근 구간은 모두 맞았어요.';
+  for (const [sel, key] of [['.st-t', 'truth'], ['.st-p', 'pred']]){
+    const cv2 = el.querySelector(sel), c2 = cv2.getContext('2d'), dpr = window.devicePixelRatio || 1, W = cv2.clientWidth, H = cv2.clientHeight;
+    if (!W || !H) continue;
+    if (cv2.width !== Math.round(W * dpr)) { cv2.width = Math.round(W * dpr); cv2.height = Math.round(H * dpr); }
+    c2.setTransform(dpr, 0, 0, dpr, 0, 0); c2.clearRect(0, 0, W, H);
+    c2.fillStyle = css('--line'); c2.fillRect(0, 0, W, H);
+    const x = tt => W * (1 - (t - tt) / 90);
+    CMP.list.forEach((c, i) => {
+      const nx = i + 1 < CMP.list.length ? x(CMP.list[i + 1].t) : W;
+      c2.fillStyle = lv[c[key]]; c2.fillRect(x(c.t), 0, Math.max(1, nx - x(c.t)) + .5, H);
+    });
+  }
+  $('drNote').textContent = CMP.src === 'csv'
+    ? '재생 모드 — 정답: 수집할 때 victim 프로브로 잰 실측 라벨. 예측: 모델이 그 순간 낸 판정(화면의 3연속 확정 전 값).'
+    : CMP.src === 'probe'
+    ? '정답: victim 프로브 실측(학습 라벨과 같은 정의). 예측: 모델이 그 순간 낸 판정(화면의 3연속 확정 전 값).'
+    : '정답: 라벨 공식의 점유율 축(40/55/75%) — 업링크 시연에선 심각이 거의 점유율 때문이라 실측에 가까워요. 예측: 모델이 그 순간 낸 판정(화면의 3연속 확정 전 값).';
+}
+const drTab = $('drTab');
+const setDrawer = on => { document.body.dataset.drawer = on ? '1' : '0'; drTab.setAttribute('aria-expanded', String(on)); paintDrawer(); };
+drTab.addEventListener('click', () => setDrawer(document.body.dataset.drawer !== '1'));
+addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+setInterval(paintDrawer, 500);
+if (location.hash.includes('drawer')) setDrawer(true);
+
 </script>
 </body>
 </html>
