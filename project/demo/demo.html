@@ -112,10 +112,11 @@ body[data-switch="1"] .switch{display:inline-flex}
 .unsure{display:none;align-items:center;gap:8px;font-size:15px;color:var(--ink-2);width:fit-content;
   border:1px dashed var(--ink-3);border-radius:999px;padding:6px 14px}
 body[data-unsure="1"] .unsure{display:inline-flex}
-/* 원인 카드 (10-20) — 경고 이상이고 원인을 아는 AP일 때만 */
+/* 원인 카드 (10-20) — 원인을 아는 AP(MT6000)일 때. 12-02: 전파 사용 막대(우리·외부·지금 채널)는 늘, 원인·조치 문구는 경고 이상일 때만 */
 .cause{display:none;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;
   background:color-mix(in oklab,var(--surface) 70%,transparent);border:1px solid var(--line);max-width:34rem}
-body[data-cause="1"] .cause{display:flex}
+body[data-air="1"] .cause{display:flex}
+body:not([data-cause="1"]) .cause-h, body:not([data-cause="1"]) .cause .act{display:none}
 .cause-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
 .cause-h .k{font-size:13px;color:var(--ink-3);font-weight:600}
 .cause-h b{font-size:18px;letter-spacing:-.02em}
@@ -291,7 +292,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
         <div>
           <div class="air" aria-hidden="true"><div class="own" id="airOwn"></div><div class="ext" id="airExt"></div></div>
           <div class="air-l"><span><i style="background:var(--ink-2)"></i>우리 기기 <b id="ownPct">0%</b></span>
-            <span><i style="background:var(--lv)"></i>외부 와이파이 <b id="extPct">0%</b></span><span>전파를 쓴 시간 비율</span></div>
+            <span><i style="background:var(--lv)"></i>외부 와이파이 <b id="extPct">0%</b></span><span id="airCh">전파를 쓴 시간 비율</span></div>
         </div>
         <p class="act" id="causeAct"></p>
       </div>
@@ -581,11 +582,17 @@ function paintCause(adv){
   paintActs(adv);
   const on = !!adv.cause;
   document.body.dataset.cause = on ? '1' : '0';
-  if (!adv.cause) return;
-  const [w, a] = CAUSE[adv.cause] || [adv.cause, adv.action || ''];
-  $('causeWord').textContent = adv.cause === '약한 기기' && adv.weak_sta ? `${w} (${adv.weak_sta})` : w;
-  $('causeAct').textContent = a;
-  const own = Math.max(0, adv.own), ext = Math.max(0, adv.ext);
+  // 12-02: 정상이어도 전파 사용 비율은 보인다 (채널을 옮긴 뒤 외부 몫이 줄었는지 확인)
+  const air = adv.air || (on ? {own: adv.own, ext: adv.ext} : null);
+  document.body.dataset.air = air ? '1' : '0';
+  if (!air) return;
+  if (on) {
+    const [w, a] = CAUSE[adv.cause] || [adv.cause, adv.action || ''];
+    $('causeWord').textContent = adv.cause === '약한 기기' && adv.weak_sta ? `${w} (${adv.weak_sta})` : w;
+    $('causeAct').textContent = a;
+  }
+  $('airCh').textContent = air.channel ? `지금 ch${air.channel} · 전파를 쓴 시간 비율` : '전파를 쓴 시간 비율';
+  const own = Math.max(0, air.own), ext = Math.max(0, air.ext);
   $('airOwn').style.width = Math.min(100, own) + '%';
   $('airExt').style.width = Math.min(100 - Math.min(100, own), ext) + '%';
   $('ownPct').textContent = Math.round(own) + '%';

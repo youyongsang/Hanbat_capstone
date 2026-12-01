@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections import deque
 from statistics import median
@@ -59,9 +60,13 @@ def switch_candidates(ev, cause: dict, runner, steer=None) -> list[str]:
     return [f"외부 간섭 — 후보 실측 쿨다운 {runner.cooldown_left():.0f}초 남음. 지난 결과: {runner.text() or '-'}"]
 
 
-def advice_state(cause: dict, runner, level: int, steer=None) -> dict:
-    """화면용 원인·조치 묶음. 원인은 경고 이상일 때만 보낸다(정상일 때 '외부 > 우리'는 의미 없음)."""
+def advice_state(cause: dict, runner, level: int, steer=None, channel: int | None = None) -> dict:
+    """화면용 원인·조치 묶음. 원인은 경고 이상일 때만 보낸다(정상일 때 '외부 > 우리'는 의미 없음).
+    12-02: 전파 사용 비율(우리·외부)과 지금 채널은 단계와 상관없이 늘 보낸다 — 채널을 옮겨 정상이 되면
+    카드가 통째로 사라져 옮긴 채널의 외부 몫을 볼 수 없었음."""
     out = {"available": bool(cause.get("available"))}
+    if cause.get("ready"):
+        out["air"] = {"own": cause["own"], "ext": cause["ext"], "channel": channel}
     if cause.get("ready") and level >= 1:
         out.update({k: cause[k] for k in ("cause", "own", "ext", "weak_sta", "action")})
     # 가장 최근에 시작한 조치(채널 후보 실측 / 5GHz 유도)를 보여 준다
@@ -70,6 +75,18 @@ def advice_state(cause: dict, runner, level: int, steer=None) -> dict:
         r = max(active, key=lambda r: (r.running, r.started or 0))
         out["gen"] = {**r.summary(), "text": r.text()}
     return out
+
+
+_IN_USE = re.compile(r"frequency:\s*(\d+)\s*MHz\s*\[in use\]")
+
+
+def channel_in_use(text: str) -> int | None:
+    """survey dump의 '[in use]' 주파수 → 채널 번호 (12-02, 채널을 옮긴 뒤 화면에 지금 채널 표시)."""
+    m = _IN_USE.search(text or "")
+    if not m:
+        return None
+    f = int(m.group(1))
+    return 14 if f == 2484 else (f - 2407) // 5 if f < 3000 else (f - 5000) // 5
 
 
 def norm(feats: dict, scaler: dict) -> np.ndarray:
@@ -271,7 +288,7 @@ def inference_loop() -> None:
                 "features": feats, "load": dict(demo_state._load_state),
                 "switch_active": advisor.active, "downlink": advisor.downlink_dominant(),
                 "persist_sent": advisor.persist_sent, "events": list(events), "new_events": new_events, "band": ARGS.band,
-                "advice": advice_state(cause, runner, max(shown, raw), steer),
+                "advice": advice_state(cause, runner, max(shown, raw), steer, channel_in_use(text)),
                 "actions": demo_state._actions is not None,
             }
         demo_state._broadcast(demo_state._state)
