@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 import threading
 
@@ -108,6 +110,31 @@ def phone_signals() -> dict:
     return named
 
 
+def _band_stations() -> set[str] | None:
+    """이 서버가 보는 대역(AP_INTERFACE)에 붙은 station MAC 집합. 못 읽으면 None."""
+    iface = os.environ.get("AP_INTERFACE", "wlan0")
+    try:
+        out = subprocess.run(SSH_CMD + [f"iw dev {iface} station dump | grep ^Station"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except Exception:  # noqa: BLE001
+        return None
+    return {ln.split()[1].lower() for ln in out.splitlines() if ln.startswith("Station ")}
+
+
+def _phone_mac(ssh_target: str) -> str | None:
+    """폰 SSH 대상(별칭 또는 user@ip) → IP → 서버 ARP 표의 MAC. 방금 SSH로 닿았으니 ARP에 있다. 리눅스(Pi)만."""
+    try:
+        g = subprocess.run(["ssh", "-G", ssh_target], capture_output=True, text=True, timeout=5).stdout
+        ip = next((ln.split()[1] for ln in g.splitlines() if ln.startswith("hostname ")), None)
+        if not ip:
+            return None
+        n = subprocess.run(["ip", "neigh", "show", ip], capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"lladdr ([0-9a-f:]{17})", n)
+        return m.group(1).lower() if m else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def check_connectivity() -> dict:
     """"연결확인" 버튼 — Pi(서버 자신)·AP·폰 2대를 한 번에 점검."""
     result: dict = {"pi": True}  # 이 핸들러가 실행 중이라는 것 자체가 서버(파이/노트북)는 살아있다는 뜻
@@ -117,8 +144,14 @@ def check_connectivity() -> dict:
             "AP 응답 없음" not in msg and demo_state._state.get("features") is not None
         )
     result["ap"] = ap_ready
+    stations = _band_stations()
     for name, ph in PHONES.items():
         rc, _ = _ssh(ph["ssh"], "echo ok", timeout=4)
         result[name] = (rc == 0)
+        # 12-02: 폰 MAC을 고정('휴대전화 MAC')하면 두 대역에서 IP가 같아 두 서버 모두 SSH가 된다 → 비교 화면(/dual)이
+        # 폰이 어느 대역인지 못 정함. 이 서버 대역의 station 목록에 그 폰 MAC이 있는지를 같이 보낸다(모르면 키 없음).
+        mac = _phone_mac(ph["ssh"]) if result[name] and stations is not None else None
+        if mac:
+            result[name + "_here"] = mac in stations
     result["all_ok"] = result["pi"] and result["ap"] and result.get("s21", False) and result.get("s26", False)
     return result

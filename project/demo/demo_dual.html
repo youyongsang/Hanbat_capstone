@@ -101,6 +101,28 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 56px minmax(0,1fr);gap:0;m
 .pill.ok{color:var(--l0-t);border:1.5px solid color-mix(in oklab,var(--l0) 55%,transparent)}
 .band[data-after="1"] .pill.ok{display:inline-flex}
 
+/* 12-02 원인 카드·전파 사용 막대·조치 버튼 (메인 화면에서 옮김, 2.4GHz 칸만 — MT6000 서버가 advice를 보낼 때) */
+.cause{display:none;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;
+  background:color-mix(in oklab,var(--surface) 70%,transparent);border:1px solid var(--line)}
+.band[data-air="1"] .cause{display:flex}
+.band:not([data-cause="1"]) .cause-h,.band:not([data-cause="1"]) .cause .act{display:none}
+.cause-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cause-h .k{font-size:13px;color:var(--ink-3);font-weight:600}
+.cause-h b{font-size:17px;letter-spacing:-.02em}
+.cause .act{margin:0;font-size:14px;color:var(--ink-2)}
+.air{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--line)}
+.air .own{background:var(--ink-2)}.air .ext{background:var(--lv)}
+.air-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.air-l i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;font-style:normal}
+.acts{display:none;flex-wrap:wrap;gap:8px;align-items:center}
+.band[data-acts="1"] .acts{display:flex}
+.act-b{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:999px;cursor:pointer;
+  border:1.5px solid var(--ink);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:700}
+.act-b.go{background:var(--ink);color:var(--on-ink)}
+.act-b:disabled{opacity:.45;cursor:default}
+.gen{margin:0;font-size:14px;font-weight:700;flex-basis:100%}
+.gen:empty{display:none}
+
 .chart{position:relative;min-height:120px}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 
@@ -286,7 +308,7 @@ const TICK = 0.5, WINDOW_S = 90;
 // 대역별 가짜 점수 모델 (리허설 실측 근사). load = 이 대역에 붙은 폰들의 합계 Mbps
 const BANDS = {
   '24': { title:'2.4GHz', sub:'ch 1 · 40MHz · 기존 공유기 대역', base:.10, k:.0096, el:null, score:.08, hist:[], shown:0, streak:[], sw:false, quiet:0 },
-  '5':  { title:'5GHz',   sub:'ch 36 · 40MHz · 옮겨 갈 대역',   base:.03, k:.0034, el:null, score:.04, hist:[], shown:0, streak:[], sw:false, quiet:0 },
+  '5':  { title:'5GHz',   sub:'ch 44 · 옮겨 갈 대역',   base:.03, k:.0034, el:null, score:.04, hist:[], shown:0, streak:[], sw:false, quiet:0 },
 };
 const PHONES = { s21:{ name:'S21', band:'24', rate:0, pkt:1400, dur:60, remain:0, total:0, err:'' }, s26:{ name:'S26', band:'24', rate:0, pkt:1400, dur:60, remain:0, total:0, err:'' } };
 let clock = 0, scen = null;
@@ -304,6 +326,19 @@ function bandHTML(key){
         <span class="pill alert"><i class="ic-b i-swap" aria-hidden="true"></i>다른 대역으로 옮겨야 해요</span>
         <span class="pill ok">옮겨 온 기기도 여유롭게 쓰는 중</span>
       </div>
+      ${key === '24' ? `
+      <div class="cause" id="cause24">
+        <div class="cause-h"><span class="k">원인</span><b class="causeWord"></b></div>
+        <div class="air" aria-hidden="true"><div class="own"></div><div class="ext"></div></div>
+        <div class="air-l"><span><i style="background:var(--ink-2)"></i>우리 기기 <b class="ownPct">0%</b></span>
+          <span><i style="background:var(--lv)"></i>외부 와이파이 <b class="extPct">0%</b></span><span class="airCh">전파를 쓴 시간 비율</span></div>
+        <p class="act causeAct"></p>
+      </div>
+      <div class="acts">
+        <button class="act-b" id="btnChan" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>더 나은 채널 찾기</span></button>
+        <button class="act-b" id="btn5g" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>5GHz로 옮길 기기 찾기</span></button>
+        <p class="gen"></p>
+      </div>` : ''}
     </div>
     <div class="chart"><canvas role="img" aria-label="${b.title} 최근 혼잡 점수"></canvas></div>
     <div class="b-foot">
@@ -339,6 +374,8 @@ function devHTML(id){
     <div class="left" aria-hidden="true"><div></div></div>`;
 }
 for (const k in BANDS){ BANDS[k].el = document.getElementById('b' + k); BANDS[k].el.innerHTML = bandHTML(k); }
+document.getElementById('btnChan').addEventListener('click', e => act24('channel', e.currentTarget));
+document.getElementById('btn5g').addEventListener('click', e => act24('5g', e.currentTarget));
 for (const id in PHONES){
   const el = document.getElementById('d-' + id); el.innerHTML = devHTML(id); PHONES[id].el = el;
   const ph = PHONES[id];
@@ -557,6 +594,82 @@ function scoreOf(probs, lv){
   return Math.max(0, Math.min(1, (lv + 0.5 + 0.5 * (up - down)) / 4));
 }
 const rateNum = r => (r && r !== 'off') ? parseInt(r, 10) : 0;
+
+/* ---------------- 원인 카드·조치 버튼 (12-02, 메인 화면에서 옮김 — 2.4GHz MT6000 서버만) ---------------- */
+const CAUSE = {
+  '외부': ['외부 와이파이', '이 공유기 밖의 와이파이(작업자 핫스팟·임시 공유기 등)가 같은 채널을 쓰고 있어요. 다른 채널로 옮기면 나아져요.'],
+  '우리 부하': ['우리 기기들이 보내는 양', '이 공유기에 붙은 기기들이 많이 보내는 중이에요. 채널을 옮겨도 그대로라, 가장 많이 쓰는 기기를 같은 공유기의 5GHz로 옮겨요.'],
+  '약한 기기': ['신호가 약한 기기', '신호가 약한 기기 하나가 전파를 오래 붙잡고 있어요. 그 기기를 공유기 가까이 옮겨 보세요.'],
+};
+const ALERT = { '외부': '다른 채널로 옮겨야 해요', '우리 부하': '채널 대신 5GHz로 옮겨야 해요', '약한 기기': '채널을 옮겨도 나아지지 않아요' };
+const lastGen = { channel: {}, steer: {} };
+function genText(gen){
+  let gt = '';
+  if (gen.state === 'running') gt = `더 한산한 채널을 찾는 중이에요… ${gen.elapsed_s || 0}초 (잠깐 다른 채널을 다녀와요)`;
+  else if (gen.state === 'done' && gen.target) gt = gen.switch
+    ? `ch${gen.current_channel} → ${gen.target} 로 옮기면 외부 몫 ${Math.round(gen.current_ext)}% → 약 ${Math.max(0, Math.round(gen.current_ext - gen.drop_pt))}% (${gen.verified ? '직접 재 봄' : '스캔 예상'})${gen.applied ? ' · 옮겼어요' : ''}`
+    : `지금보다 확실히 나은 채널이 없어 그대로 둬요 (최선 ${gen.target}, −${gen.drop_pt}pt)`;
+  else if (gen.state === 'error') gt = gen.kind === 'steer' ? '5GHz로 옮기지 못했어요' : '채널 후보를 재지 못했어요';
+  if (gen.kind === 'steer') {
+    const tag = gen.sta ? gen.sta.slice(-5).replace(':', '') : '';
+    const five = gen.five_channel ? `5GHz(ch${gen.five_channel}${gen.five_occ != null ? `, 점유율 ${Math.round(gen.five_occ)}%` : ''})` : '5GHz';
+    if (gen.state === 'running') gt = `5GHz로 옮길 기기를 고르는 중이에요… ${gen.elapsed_s || 0}초`;
+    else if (gen.state === 'done') gt = !gen.sta ? '5GHz로 옮길 만큼 많이 쓰는 기기가 없어요'
+      : gen.moved === true ? `가장 많이 쓰던 기기(${tag})를 ${five}로 옮겼어요`
+      : gen.moved === false ? `기기(${tag})가 5GHz로 오지 않았어요 — 폰에서 와이파이를 5GHz로 직접 바꿔 주세요`
+      : `가장 많이 쓰는 기기(${tag}, 2.4GHz 사용 시간 ${Math.round(gen.sta_airtime)}%)를 ${five}로 옮기면 나아져요`;
+  }
+  if (gen.applying) gt = gen.kind === 'steer' ? '기기를 5GHz로 옮기는 중이에요…' : `${gen.target} 로 채널을 옮기는 중이에요… (연결은 유지돼요)`;
+  return gt;
+}
+function paintActs24(adv){
+  const g = adv.gen || {};
+  if (g.kind) lastGen[g.kind] = g;
+  const busy = g.state === 'running' || g.applying;
+  const c = lastGen.channel, s5 = lastGen.steer, bc = document.getElementById('btnChan'), b5 = document.getElementById('btn5g');
+  if (!bc) return;
+  const cGo = c.state === 'done' && c.target && !c.applied;
+  bc.dataset.do = cGo ? 'apply' : 'find'; bc.classList.toggle('go', !!cGo);
+  bc.querySelector('span').textContent = cGo ? `${c.target} 로 채널 옮기기` : '더 나은 채널 찾기';
+  const sGo = s5.state === 'done' && s5.sta && s5.moved === undefined;
+  b5.dataset.do = sGo ? 'apply' : 'find'; b5.classList.toggle('go', !!sGo);
+  b5.querySelector('span').textContent = sGo ? `기기(${s5.sta.slice(-5).replace(':', '')}) 5GHz로 옮기기` : '5GHz로 옮길 기기 찾기';
+  bc.disabled = b5.disabled = !!busy;
+}
+function paintCause24(st){
+  const el = BANDS['24'].el, adv = (st && st.advice) || {};
+  el.dataset.acts = st && st.actions ? '1' : '0';
+  const on = !!adv.cause;
+  el.dataset.cause = on ? '1' : '0';
+  const alertEl = el.querySelector('.pill.alert');
+  alertEl.lastChild.textContent = on && ALERT[adv.cause] ? ALERT[adv.cause] : '다른 대역으로 옮겨야 해요';
+  el.querySelector('.gen').textContent = genText(adv.gen || {});
+  paintActs24(adv);
+  const air = adv.air || (on ? { own: adv.own, ext: adv.ext } : null);
+  el.dataset.air = air ? '1' : '0';
+  if (air && air.channel) el.querySelector('.b-name span').textContent = `ch ${air.channel} · 기존 공유기 대역`;
+  if (!air) return;
+  if (on) {
+    const [w, a] = CAUSE[adv.cause] || [adv.cause, adv.action || ''];
+    el.querySelector('.causeWord').textContent = adv.cause === '약한 기기' && adv.weak_sta ? `${w} (${adv.weak_sta})` : w;
+    el.querySelector('.causeAct').textContent = a;
+  }
+  el.querySelector('.airCh').textContent = air.channel ? `지금 ch${air.channel} · 전파를 쓴 시간 비율` : '전파를 쓴 시간 비율';
+  const own = Math.max(0, air.own), ext = Math.max(0, air.ext);
+  el.querySelector('.air .own').style.width = Math.min(100, own) + '%';
+  el.querySelector('.air .ext').style.width = Math.min(100 - Math.min(100, own), ext) + '%';
+  el.querySelector('.ownPct').textContent = Math.round(own) + '%';
+  el.querySelector('.extPct').textContent = Math.round(ext) + '%';
+}
+async function act24(kind, btn){
+  btn.disabled = true;
+  const gen = BANDS['24'].el.querySelector('.gen');
+  try {
+    const r = await fetch(SRV['24'] + '/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: btn.dataset.do || 'find', kind }) });
+    const j = await r.json();
+    if (!j.ok) gen.textContent = j.msg || '실행하지 못했어요';
+  } catch { gen.textContent = '서버에 닿지 않아요'; }
+}
 function connectBand(k){
   const b = BANDS[k]; b.n = 0; b.load = 0; b.occ = 0; b.msg = '서버에 연결하는 중';
   const es = new EventSource(SRV[k] + '/events');
@@ -573,6 +686,7 @@ function connectBand(k){
       else if (sr && !(p.remain > 0) && t - (p.endedAt || 0) > 6){ p.rate = sr; p.remain = 1; p.total = 0; p.extern = true; }   // 다른 화면이 건 부하 (방금 끝낸 것의 늦은 신호는 무시)
     }
     b.load = Object.values(PHONES).filter(p => p.band === k && p.remain > 0).reduce((a, p) => a + p.rate, 0);
+    if (k === '24') paintCause24(st.ready ? st : null);
     if (!st.ready){
       b.n = st.clients || 0; b.msg = st.msg || '준비 중'; b.sw = false;   // b.n = 대역 전체 접속 수(노트북 포함, 상태 표시 여부용)
       b.hist.push({ t: now(), s: null, load: false });
@@ -598,7 +712,7 @@ async function locatePhones(){
       try { res[k] = await (await fetch(SRV[k] + '/check', { cache: 'no-store' })).json(); } catch (e) { res[k] = null; }
     }));
     for (const id in PHONES){
-      const p = PHONES[id], on = Object.keys(SRV).filter(k => res[k] && res[k][id]);
+      const p = PHONES[id], on = Object.keys(SRV).filter(k => res[k] && res[k][id] && res[k][id + '_here'] !== false);   // 12-02: _here = 그 서버 대역의 접속 목록에 있음
       const nb = on.length === 1 ? on[0] : on.length > 1 ? p.band : 'none';
       if (nb !== p.band){ p.band = nb; p.rate = nb !== 'none' && BANDS[nb].srvLoad ? rateNum((BANDS[nb].srvLoad[id] || {}).rate) : 0; }
     }
