@@ -467,7 +467,7 @@ function step(){
     const sev = b.streak.filter(v => v === 3).length;
     if (!b.sw && sev >= 2) { b.sw = true; b.quiet = 0; }
     else if (b.sw) { b.quiet = raw === 3 ? 0 : b.quiet + 1; if (b.quiet >= 30) b.sw = false; }
-    b.hist.push({ t: clock, s: b.score, o: on.length ? b.score * 90 : null, load: load > 0 });   // 연습 모드 점유율 = 하단 '채널 사용'과 같은 근사
+    b.hist.push({ t: clock, s: b.score, o: on.length ? b.score * 90 : null, lv: on.length ? raw : null, load: load > 0 });   // 연습 모드 점유율 = 하단 '채널 사용'과 같은 근사
     while (b.hist.length && b.hist[0].t < clock - WINDOW_S) b.hist.shift();
     b.n = on.length; b.load = load;
   }
@@ -504,7 +504,7 @@ function occY(o){
   }
   return 1;
 }
-function drawChart(b){
+function drawChart(b){   // 12-02: 주인공 = 실측 채널 사용(점유율) 선, 모델 판단 = 맨 아래 색 띠(그 순간 판정)
   const cv = b.el.querySelector('canvas'), ctx = cv.getContext('2d');
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   if (!W || !H) return;
@@ -512,40 +512,45 @@ function drawChart(b){
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   const font = css('--font'), ink = css('--ink'), ink3 = css('--ink-3'), lv = [css('--l0'), css('--l1'), css('--l2'), css('--l3')];
   ctx.font = `700 12px ${font}`;
-  const labW = Math.ceil(Math.max(...NAMES.map(n => ctx.measureText(n).width))) + 10;
-  const L = labW, R = 4, T = 4, B = 4, w = W - L - R, h = H - T - B;
+  const labW = Math.ceil(Math.max(...NAMES.map(n => ctx.measureText(n).width), ctx.measureText('AI 판단').width)) + 10;
+  const SH = 10, SG = 6;                                   // 판단 띠 높이·간격
+  const L = labW, R = 4, T = 4, B = 4 + SH + SG, w = W - L - R, h = H - T - B;
   const y = v => T + h * (1 - v), x = t => L + w * (1 - (clock - t) / WINDOW_S);
+  const cur = b.n ? (b.hist.length && b.hist[b.hist.length - 1].o != null ? levelOf(occY(b.hist[b.hist.length - 1].o)) : b.shown) : -1;
   [0, .25, .5, .75].forEach((v, i) => {
     ctx.fillStyle = lv[i]; ctx.globalAlpha = .1; ctx.fillRect(L, y(v + .25), w, h * .25); ctx.globalAlpha = 1;
-    ctx.fillStyle = b.n && i === b.shown ? ink : ink3; ctx.font = `${b.n && i === b.shown ? 800 : 600} 12px ${font}`;
+    ctx.fillStyle = i === cur ? ink : ink3; ctx.font = `${i === cur ? 800 : 600} 12px ${font}`;
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(NAMES[i], 0, y(v + .125));
   });
   ctx.fillStyle = ink; ctx.globalAlpha = .07;
   for (let i = 1; i < b.hist.length; i++) if (b.hist[i].load) ctx.fillRect(x(b.hist[i - 1].t), T, x(b.hist[i].t) - x(b.hist[i - 1].t) + .5, h);
   ctx.globalAlpha = 1;
+  // 모델 판단 띠 (맨 아래)
+  const sy = T + h + SG;
+  ctx.fillStyle = css('--line'); ctx.fillRect(L, sy, w, SH);
+  b.hist.forEach((p, i) => {
+    if (p.lv == null || p.s == null) return;
+    const x0 = x(p.t), x1 = i + 1 < b.hist.length ? x(b.hist[i + 1].t) : L + w;
+    ctx.fillStyle = lv[p.lv]; ctx.fillRect(x0, sy, Math.max(1, x1 - x0) + .5, SH);
+  });
+  ctx.fillStyle = ink3; ctx.font = `600 12px ${font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillText('AI 판단', 0, sy + SH / 2);
+  // 실측 채널 사용 선
   if (b.hist.length > 1 && b.n + b.hist.some(p => p.load) > 0){
     ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.beginPath();
     let pen = false;
-    b.hist.forEach(p => { if (p.s == null){ pen = false; return; } pen ? ctx.lineTo(x(p.t), y(p.s)) : ctx.moveTo(x(p.t), y(p.s)); pen = true; });
+    b.hist.forEach(p => { const v = p.s == null ? null : occY(p.o); if (v == null){ pen = false; return; } pen ? ctx.lineTo(x(p.t), y(v)) : ctx.moveTo(x(p.t), y(v)); pen = true; });
     ctx.stroke();
-    // 실측 점유율 (점선)
-    if (b.hist.some(p => p.o != null)){
-      const occC = css('--ink-2');
-      ctx.save(); ctx.strokeStyle = occC; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath();
-      pen = false;
-      b.hist.forEach(p => { const v = p.s == null ? null : occY(p.o); if (v == null){ pen = false; return; } pen ? ctx.lineTo(x(p.t), y(v)) : ctx.moveTo(x(p.t), y(v)); pen = true; });
-      ctx.stroke(); ctx.restore();
-      // 범례 (오른쪽 위)
-      ctx.font = `600 12px ${font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-      const t2 = '실측 채널 사용', t1 = '모델 판단', yy = T + 10;
-      let xr = L + w - 6;
-      ctx.fillStyle = ink3; ctx.fillText(t2, xr, yy); xr -= ctx.measureText(t2).width + 6;
-      ctx.save(); ctx.strokeStyle = occC; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(xr - 20, yy); ctx.lineTo(xr, yy); ctx.stroke(); ctx.restore();
-      xr -= 34;
-      ctx.fillStyle = ink3; ctx.fillText(t1, xr, yy); xr -= ctx.measureText(t1).width + 6;
-      ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(xr - 20, yy); ctx.lineTo(xr, yy); ctx.stroke();
-    }
   }
+  // 범례 (오른쪽 위)
+  ctx.font = `600 12px ${font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  const t2 = 'AI 판단 (아래 띠)', t1 = '실측 채널 사용', yy = T + 10;
+  let xr = L + w - 6;
+  ctx.fillStyle = ink3; ctx.fillText(t2, xr, yy); xr -= ctx.measureText(t2).width + 6;
+  [3, 2, 1, 0].forEach((k, i) => { ctx.fillStyle = lv[k]; ctx.fillRect(xr - 6 * (i + 1), yy - 4, 6, 8); });
+  xr -= 6 * 4 + 14;
+  ctx.fillStyle = ink3; ctx.fillText(t1, xr, yy); xr -= ctx.measureText(t1).width + 6;
+  ctx.strokeStyle = ink; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(xr - 20, yy); ctx.lineTo(xr, yy); ctx.stroke();
 }
 
 // 시연 흐름 자동 재생: 2.4GHz에서 폰당 30M → 심각·경보 → 폰 둘 다 5GHz로 → 같은 30M → 여유
@@ -750,7 +755,7 @@ function connectBand(k){
     pushCmp(b, st.truth, raw);
     b.streak.push(raw); if (b.streak.length > 3) b.streak.shift();
     if (b.streak.length === 3 && b.streak.every(v => v === raw)) b.shown = raw;
-    b.hist.push({ t: now(), s: b.score, o: b.occ, load: b.load > 0 });
+    b.hist.push({ t: now(), s: b.score, o: b.occ, lv: raw, load: b.load > 0 });
     paintDevs(); paintChip();
   };
 }
