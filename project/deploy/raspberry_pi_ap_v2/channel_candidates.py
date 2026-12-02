@@ -19,6 +19,12 @@
 권고: 최선 후보의 바쁨이 지금 외부 몫보다 MARGIN(기본 15)pt 이상 낮을 때만 "전환 명령 후보"로 낸다.
      (우리 몫은 채널을 옮겨도 따라가므로 비교에서 뺀다 — 전환 효과 실측(m28~m33)과 같은 논리)
 
+5GHz (2026-12-02, AP_INTERFACE=phy1-ap0, MT6000 ch44 80MHz): 지금 대역을 `iw dev <iface> info` 주파수로 보고 자동 전환.
+     후보는 80MHz 묶음 중 DFS가 아닌 36~48 · 149~161 두 곳뿐 (KR 규정상 52~64·100~144는 DFS — 옮기면 60초 레이더 대기(CAC)
+     동안 공유기가 조용해져 기기가 끊긴다). 80MHz 전송은 묶음 안 20MHz 네 개가 다 비어야 하므로
+     점수 = 묶음 네 채널 스캔 바쁨 평균, 주 채널 = 그 묶음에서 가장 한가한 채널. 같은 묶음 안 주 채널 바꾸기는 후보에서 뺀다
+     (80MHz는 묶음이 같으면 겪는 외부 신호도 같음). 12-02 학교 첫 스캔: 36~48 39~62% · 149~161 8~53% · DFS 100번대 0~6%.
+
 사용:
   python project/scripts/channel_candidates.py                 # 사람이 읽는 표
   python project/scripts/channel_candidates.py --json          # 기계용 (ubus switch_chan 인자 포함)
@@ -31,6 +37,8 @@ IFACE = os.environ.get("AP_INTERFACE", "phy0-ap0")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6"]
 # (이름, 주 채널, 주파수, 보조 방향 +1/-1)
 PLACEMENTS = [("1+", 1, 2412, 1), ("6+", 6, 2437, 1), ("6-", 6, 2437, -1), ("11-", 11, 2462, -1)]
+# 5GHz 80MHz 묶음 (이름, 20MHz 채널들, 중심 주파수) — DFS 아닌 것만
+BLOCKS_5G = [("36~48", (36, 40, 44, 48), 5210), ("149~161", (149, 153, 157, 161), 5775)]
 
 
 def sh(cmd, timeout=40):
@@ -65,7 +73,7 @@ def parse_scan(text):
         elif s.startswith("SSID:"): cur["ssid"] = s[5:].strip()
         elif "secondary channel offset: above" in s: cur["sec"] = 1
         elif "secondary channel offset: below" in s: cur["sec"] = -1
-    return [b for b in bss if b["freq"] and b["freq"] < 2500 and b["signal"] is not None]
+    return [b for b in bss if b["freq"] and b["signal"] is not None]
 
 
 def current_channel():
@@ -93,15 +101,71 @@ def overlaps(f_a, f_b):  # 20MHz 채널 두 개가 주파수로 겹치나
     return abs(f_a - f_b) < 20
 
 
-def csa(name):
+def ch2freq(ch):
+    return 2407 + 5 * ch if ch <= 13 else 5000 + 5 * ch
+
+
+def csa(name, primary=None):
+    """name = 2.4GHz 배치 이름(1+ 등) 또는 5GHz 묶음 이름(149~161, primary = 그 묶음 주 채널)."""
+    blk = next((b for b in BLOCKS_5G if b[0] == name), None)
+    if blk:
+        ch = primary or blk[1][0]; f = ch2freq(ch)
+        sec = 1 if (blk[1].index(ch) % 2 == 0) else -1   # 80MHz 안에서 짝 40MHz의 위/아래
+        j = json.dumps({"freq": f, "bcn_count": 10, "sec_channel_offset": sec, "center_freq1": blk[2], "bandwidth": 80,
+                        "ht": True, "vht": True, "he": True})
+        sh(f"ubus call hostapd.{IFACE} switch_chan '{j}'"); time.sleep(6)
+        return
     p = next(x for x in PLACEMENTS if x[0] == name); f, sec = p[2], p[3]
     j = json.dumps({"freq": f, "bcn_count": 10, "sec_channel_offset": sec, "center_freq1": f + 10 * sec, "bandwidth": 40, "ht": True, "he": True})
     sh(f"ubus call hostapd.{IFACE} switch_chan '{j}'"); time.sleep(6)
 
 
-def candidates(scans=2, gap=15, margin=15.0, skip_current_airtime=False, verify=0, dwell=20):
+def candidates_5g(cur, air, busy_runs, bss_all, margin):
+    """5GHz 80MHz 묶음 후보 (스캔만 — 확인 이동 없음)."""
+    rows = []
+    for name, chs, center in BLOCKS_5G:
+        per = {}
+        for ch in chs:
+            v = [r[ch2freq(ch)] for r in busy_runs if ch2freq(ch) in r]
+            if v:
+                per[ch] = sum(v) / len(v)
+        is_cur = cur["center1"] == center
+        nb = [x for x in bss_all.values() if abs(x["freq"] - center) < 40]
+        strongest = max(nb, key=lambda x: x["signal"]) if nb else None
+        primary = min(per, key=per.get) if per else chs[0]
+        rows.append({"name": name, "channel": primary, "freq": ch2freq(primary), "center1": center, "current": is_cur,
+                     "primary_busy": sum(per.values()) / len(per) if per else None,   # 점수 = 묶음 평균 (아래 설명)
+                     "secondary_busy": max(per.values()) if per else None,          # 묶음 안 가장 바쁜 채널 (참고)
+                     "per_channel": {str(k): round(v, 1) for k, v in per.items()},
+                     "neighbors_on_primary": len([x for x in nb if x["signal"] >= -82]),
+                     "strongest": f"{strongest['ssid'] or '?'} {strongest['signal']:.0f}dBm" if strongest else "-"})
+    others = sorted([r for r in rows if not r["current"] and r["primary_busy"] is not None], key=lambda r: r["primary_busy"])
+    best = others[0] if others else None
+    rec = None
+    if best and air:
+        gain = air["ext"] - best["primary_busy"]
+        rec = {"switch": gain >= margin, "target": best["name"], "primary": best["channel"], "expected_ext_drop_pt": round(gain, 1),
+               "verified": False, "ubus": {"freq": best["freq"], "bcn_count": 10,
+                                           "sec_channel_offset": 1 if (best["channel"] // 4) % 2 == 1 else -1,
+                                           "center_freq1": best["center1"], "bandwidth": 80,
+                                           "ht": True, "vht": True, "he": True}}
+    return rows, rec
+
+
+def candidates(scans=2, gap=15, margin=15.0, skip_current_airtime=False, verify=0, dwell=20, air_gap=10):
+    """air_gap = 지금 채널 점유율을 재는 간격(초). 12-02 데모는 air_gap 4·gap 4로 '찾기'를 약 31초 → 12~15초로 줄임
+    (스캔 자체는 2.4GHz 1.7초·5GHz 3.5초, 나머지는 기다림)."""
     cur = current_channel()
-    air = None if skip_current_airtime else current_airtime()
+    if cur["freq"] > 5000:   # 12-02: 5GHz
+        air = None if skip_current_airtime else current_airtime(air_gap)
+        busy_runs, bss_all = [], {}
+        for i in range(scans):
+            if i: time.sleep(gap)
+            b, bss = scan_once(); busy_runs.append(b)
+            for x in bss: bss_all[x["bssid"]] = x
+        rows, rec = candidates_5g(cur, air, busy_runs, bss_all, margin)
+        return {"current": cur, "airtime": air, "candidates": rows, "recommendation": rec, "scans": scans, "band": "5g"}
+    air = None if skip_current_airtime else current_airtime(air_gap)
     busy_runs, bss_all = [], {}
     for i in range(scans):
         if i: time.sleep(gap)

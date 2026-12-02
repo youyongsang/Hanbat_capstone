@@ -35,10 +35,17 @@ def _broadcast_load() -> None:
     demo_state._broadcast({"load": snapshot})
 
 
+# 12-02: 폰 Termux 화면에서 부하를 볼 수 있게 iperf3 출력을 폰의 ~/demo_load.log 로 남긴다.
+# 폰 Termux에서 `tail -F ~/demo_load.log` 를 켜 두면 시작·초당 전송량·멈춤이 실시간으로 뜬다.
+PHONE_LOG = "~/demo_load.log"
+STOP_CMD = (f"pkill -f \"[i]perf3\" 2>/dev/null; "   # [i]: 이 셸 명령줄 자체와 안 맞게 (안 그러면 뒤 echo 전에 자기를 죽임)
+            f"[ -f {PHONE_LOG} ] && echo \"=== $(date +%H:%M:%S) 부하 멈춤\" >> {PHONE_LOG}; true")
+
+
 def _stop_phone(name: str) -> None:
     """타이머 콜백 — LOAD_DURATION_S 뒤 자동 호출. 수동 정지도 이 경로를 탄다."""
     ph = PHONES[name]
-    _ssh(ph["ssh"], "pkill -f iperf3 2>/dev/null; true")
+    _ssh(ph["ssh"], STOP_CMD)
     demo_state._load_state[name]["rate"] = "off"
     demo_state._load_timers.pop(name, None)
     _broadcast_load()
@@ -59,7 +66,7 @@ def set_phone_load(name: str, rate: str, packet_size: int = DEFAULT_PACKET_SIZE,
         old_timer.cancel()
 
     ph = PHONES[name]
-    _ssh(ph["ssh"], "pkill -f iperf3 2>/dev/null; true")
+    _ssh(ph["ssh"], STOP_CMD)
 
     if rate == "off":
         demo_state._load_state[name]["rate"] = "off"
@@ -68,8 +75,10 @@ def set_phone_load(name: str, rate: str, packet_size: int = DEFAULT_PACKET_SIZE,
 
     # -t 는 LOAD_DURATION_S + 여유분 — 서버 타이머가 실패해도 iperf3 자체가 끝남 (이중 안전장치).
     # -l packet_size: 1400=일반, 200=소패킷 (같은 bitrate라도 초당 패킷 수↑ → occupancy·retry↑).
-    cmd = (f"nohup iperf3 -u -c {ARGS.iperf_target} -p {ph['port']} -b {rate} -l {packet_size} "
-           f"-t {dur + 5} >/dev/null 2>&1 & echo started")
+    kind = "소패킷" if packet_size < 1000 else "일반"
+    cmd = (f"echo \"=== $(date +%H:%M:%S) 부하 시작: {rate}bps · {packet_size}B({kind}) · {dur}초 → {ARGS.iperf_target}\" > {PHONE_LOG}; "
+           f"nohup iperf3 -u -c {ARGS.iperf_target} -p {ph['port']} -b {rate} -l {packet_size} "
+           f"-t {dur + 5} --forceflush >> {PHONE_LOG} 2>&1 & echo started")
     rc, out = _ssh(ph["ssh"], cmd)
     if rc != 0:
         return {"ok": False, "error": f"{name} 부하 시작 실패: {out}"}

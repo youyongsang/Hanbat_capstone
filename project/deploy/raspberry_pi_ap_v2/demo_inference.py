@@ -47,6 +47,8 @@ def switch_candidates(ev, cause: dict, runner, steer=None) -> list[str]:
         return ev.candidates
     if cause["cause"] == OWN:
         if steer is None:
+            if ARGS.band == "5g":   # 12-02: 5GHz 서버엔 옮겨 갈 대역이 없음
+                return ["우리 부하 — 채널을 옮겨도 우리 기기 몫은 따라와요 (전환 보류)"]
             return ["우리 부하 — 5GHz 유도 (재생 모드라 생략)"]
         if steer.start():
             return ["우리 부하 — 채널 대신 가장 많이 쓰는 기기를 5GHz로 유도 시작"]
@@ -190,10 +192,14 @@ def inference_loop() -> None:
     def on_gen_done(r) -> None:
         e = {"ts": time.strftime("%H:%M:%S"), "kind": "candidates", "message": r.text(), "candidates": []}
         events.appendleft(e)
+    # 12-02: 5GHz 서버(--band 5g, AP_INTERFACE=phy1-ap0)도 MT6000(순정 OpenWrt, phy*-ap* 이름)이면 채널 찾기·옮기기를 켠다.
+    # 5GHz 유도(steer)는 2.4GHz 서버에만 — 5GHz에선 옮겨 갈 대역이 없다.
+    mt_ap = ARGS.mt6000 or os.environ.get("AP_INTERFACE", "").startswith("phy")
     runner = CandidateRunner(cooldown_s=ARGS.gen_cooldown, verify=ARGS.find_verify, apply=ARGS.apply_switch,
-                             on_done=on_gen_done) if ARGS.mt6000 else None
+                             scan_gap=ARGS.find_gap, air_gap=ARGS.find_air,
+                             on_done=on_gen_done) if mt_ap else None
     steer = SteerRunner(apply=ARGS.apply_steer, keep=ARGS.steer_keep, on_done=on_gen_done) if ARGS.mt6000 else None
-    if ARGS.mt6000:
+    if mt_ap:
         demo_state._actions = {"runner": runner, "steer": steer}
 
     while True:
@@ -247,7 +253,7 @@ def inference_loop() -> None:
             "rssi_delta_db": round(rssi_d, 2), "rssi_moving_avg_dbm": round(rssi_ma, 2),
             "sta_tx_bitrate_mean": round(bitrate_mean, 1),
         }
-        if runner is not None and (runner.running or steer.running):   # 후보 실측·5GHz 유도 중엔 AP가 다른 채널을 다녀오므로 원인 판정 멈춤
+        if runner is not None and (runner.running or (steer is not None and steer.running)):   # 후보 실측·5GHz 유도 중엔 AP가 다른 채널을 다녀오므로 원인 판정 멈춤
             gen_was_running = True
         else:
             if gen_was_running:

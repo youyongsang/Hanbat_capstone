@@ -103,7 +103,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         r = acts["runner"] if body.get("kind") == "channel" else acts["steer"]
         other = acts["steer"] if r is acts["runner"] else acts["runner"]
-        if other.running:
+        if r is None:   # 12-02: 5GHz 서버엔 5GHz 유도가 없음
+            self._send(400, json.dumps({"ok": False, "msg": "이 대역에선 쓸 수 없어요"}, ensure_ascii=False).encode("utf-8"),
+                       "application/json")
+            return
+        if other is not None and other.running:
             ok, msg = False, "다른 조치가 진행 중이에요"
         elif body.get("do") == "find":
             ok = r.start(force=True); msg = "" if ok else "이미 진행 중이에요"

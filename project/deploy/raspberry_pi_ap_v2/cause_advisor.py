@@ -131,8 +131,9 @@ class CandidateRunner:
     """channel_candidates.candidates()를 백그라운드 스레드로 한 번 돌리고 결과를 들고 있는다."""
 
     def __init__(self, cooldown_s: float = 600, verify: int = 2, margin: float = 15.0, apply: bool = False,
-                 on_done=None):
+                 on_done=None, scan_gap: float = 15, air_gap: float = 10):
         self.cooldown_s, self.verify, self.margin, self.apply, self.on_done = cooldown_s, verify, margin, apply, on_done
+        self.scan_gap, self.air_gap = scan_gap, air_gap   # 12-02: 데모는 4·4로 '찾기' 12~15초
         self.state = "idle"          # idle | running | done | error
         self.started = self.finished = None
         self.result: dict | None = None
@@ -165,7 +166,7 @@ class CandidateRunner:
                     import channel_candidates as cc
                 except ImportError:
                     from scripts import channel_candidates as cc
-                cc.csa(rec["target"]); self.applied = True
+                cc.csa(rec["target"], rec.get("primary")); self.applied = True   # primary: 5GHz 묶음의 주 채널 (12-02)
             except Exception as e:  # noqa: BLE001
                 self.error = f"{type(e).__name__}: {e}"
             self.applying = False
@@ -189,10 +190,10 @@ class CandidateRunner:
                 import channel_candidates as cc
             except ImportError:
                 from scripts import channel_candidates as cc
-            r = cc.candidates(scans=2, gap=15, margin=self.margin, verify=self.verify)
+            r = cc.candidates(scans=2, gap=self.scan_gap, margin=self.margin, verify=self.verify, air_gap=self.air_gap)
             rec = r.get("recommendation")
             if self.apply and rec and rec["switch"]:
-                cc.csa(rec["target"])
+                cc.csa(rec["target"], rec.get("primary"))
                 self.applied = True
             self.result, self.state = r, "done"
         except Exception as e:  # noqa: BLE001 — SSH 끊김·파싱 실패 등은 화면에 표시하고 루프는 계속
@@ -227,7 +228,7 @@ class CandidateRunner:
             return f"{s.get('target', '')}(으)로 채널 전환 중"
         if s["state"] == "running":
             return (f"전환 후보 실측 중 ({s['elapsed_s']}초 경과, 약 90초 — 후보 채널을 잠깐 다녀옴)" if self.verify
-                    else f"주변 채널 스캔 중 ({s['elapsed_s']}초 경과, 약 30초)")
+                    else f"주변 채널 스캔 중 ({s['elapsed_s']}초 경과, 약 {self.air_gap + self.scan_gap + 7:.0f}초)")
         if s["state"] == "error":
             return f"전환 후보 생성 실패: {s['error']}"
         if s["state"] != "done" or "target" not in s:

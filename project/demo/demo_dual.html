@@ -122,6 +122,7 @@ body[data-live="1"] .band[data-air="1"] .cause{visibility:visible}
 .band[data-acts="1"] .acts{display:flex}
 .acts-sp{display:none;height:32px}   /* 5GHz 칸: 2.4GHz 버튼 줄만큼 빈 자리 → 두 칸 막대·그래프 높이 맞춤 */
 .band[data-air="1"] .acts-sp,body[data-live="1"] .acts-sp{display:block}
+.band[data-acts="1"] .acts-sp{display:none}   /* 12-02: 5GHz 서버도 MT6000이면 채널 버튼 줄이 생김 */
 .act-b{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;cursor:pointer;flex:none;
   border:1.5px solid var(--ink);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;font-weight:700;white-space:nowrap}
 .act-b.go{background:var(--ink);color:var(--on-ink)}
@@ -354,7 +355,11 @@ function bandHTML(key){
         <button class="act-b" id="btnChan" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>더 나은 채널 찾기</span></button>
         <button class="act-b" id="btn5g" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>5GHz로 옮길 기기 찾기</span></button>
         <p class="gen"></p>
-      </div>` : `<div class="acts-sp" aria-hidden="true"></div>`}
+      </div>` : `
+      <div class="acts">
+        <button class="act-b" id="btnChan5" type="button"><i class="ic i-swap" aria-hidden="true"></i><span>더 나은 채널 찾기</span></button>
+        <p class="gen"></p>
+      </div><div class="acts-sp" aria-hidden="true"></div>`}
       <div class="cause" id="cause${key}">
         <div class="cause-h"><span class="k">원인</span><b class="causeWord"></b><span class="act causeAct"></span></div>
         <div class="air" aria-hidden="true"><div class="own"></div><div class="ext"></div></div>
@@ -396,8 +401,9 @@ function devHTML(id){
     <div class="left" aria-hidden="true"><div></div></div>`;
 }
 for (const k in BANDS){ BANDS[k].el = document.getElementById('b' + k); BANDS[k].el.innerHTML = bandHTML(k); }
-document.getElementById('btnChan').addEventListener('click', e => act24('channel', e.currentTarget));
-document.getElementById('btn5g').addEventListener('click', e => act24('5g', e.currentTarget));
+document.getElementById('btnChan').addEventListener('click', e => act('24', 'channel', e.currentTarget));
+document.getElementById('btn5g').addEventListener('click', e => act('24', '5g', e.currentTarget));
+document.getElementById('btnChan5').addEventListener('click', e => act('5', 'channel', e.currentTarget));
 for (const id in PHONES){
   const el = document.getElementById('d-' + id); el.innerHTML = devHTML(id); PHONES[id].el = el;
   const ph = PHONES[id];
@@ -657,7 +663,7 @@ const CAUSE = {   // [원인 이름, 한 줄 설명] — 듀얼 화면은 칸이
   '약한 기기': ['신호 약한 기기', '신호 약한 기기가 전파를 오래 써요 → 공유기 가까이'],
 };
 const ALERT = { '외부': '다른 채널로 옮겨야 해요', '우리 부하': '채널 대신 5GHz로 옮겨야 해요', '약한 기기': '채널을 옮겨도 나아지지 않아요' };
-const lastGen = { channel: {}, steer: {} };
+const lastGen = { channel: {}, steer: {} }, lastGen5 = {};
 function genText(gen){   // 버튼 옆 한 줄용 짧은 문구
   let gt = '';
   if (gen.state === 'running') gt = `채널 찾는 중… ${gen.elapsed_s || 0}초`;
@@ -690,9 +696,19 @@ function paintActs24(adv){
   b5.querySelector('span').textContent = sGo ? `기기(${s5.sta.slice(-5).replace(':', '')}) 5GHz로 옮기기` : '5GHz로 옮길 기기 찾기';
   bc.disabled = b5.disabled = !!busy;
 }
+function paintActs5(adv){   // 12-02: 5GHz 칸 채널 찾기·옮기기 (5GHz 서버의 CandidateRunner — 80MHz 묶음 36~48 / 149~161)
+  const g = adv.gen || {}, el = BANDS['5'].el, bc = document.getElementById('btnChan5');
+  if (g.kind === 'channel') Object.assign(lastGen5, g);
+  const c = lastGen5, t = el.querySelector('.gen');
+  t.textContent = genText(g.kind ? g : {}); t.title = t.textContent;
+  const cGo = c.state === 'done' && c.target && !c.applied;
+  bc.dataset.do = cGo ? 'apply' : 'find'; bc.classList.toggle('go', !!cGo);
+  bc.querySelector('span').textContent = cGo ? `${c.target} 로 채널 옮기기` : '더 나은 채널 찾기';
+  bc.disabled = g.state === 'running' || !!g.applying;
+}
 function paintCause(k, st){   // 12-02: 2.4GHz(원인·버튼) + 5GHz(전파 사용 막대·원인 — 5GHz 서버도 MT6000 카운터로 계산)
   const el = BANDS[k].el, adv = (st && st.advice) || {};
-  if (st) el.dataset.acts = k === '24' && st.actions ? '1' : '0';   // 준비 중엔 마지막 값 유지(버튼 줄이 사라지며 그래프가 튀지 않게)
+  if (st) el.dataset.acts = st.actions ? '1' : '0';   // 준비 중엔 마지막 값 유지(버튼 줄이 사라지며 그래프가 튀지 않게)
   const on = !!adv.cause;
   el.dataset.cause = on ? '1' : '0';
   if (k === '24') {
@@ -700,7 +716,7 @@ function paintCause(k, st){   // 12-02: 2.4GHz(원인·버튼) + 5GHz(전파 사
     alertEl.lastChild.textContent = on && ALERT[adv.cause] ? ALERT[adv.cause] : '다른 대역으로 옮겨야 해요';
     const g = el.querySelector('.gen'); g.textContent = genText(adv.gen || {}); g.title = g.textContent;
     paintActs24(adv);
-  }
+  } else if (el.dataset.acts === '1') paintActs5(adv);
   const air = adv.air || (on ? { own: adv.own, ext: adv.ext } : null);
   el.dataset.air = air ? '1' : '0';
   if (air && air.channel) el.querySelector('.b-name span').textContent = `ch ${air.channel} · ${k === '24' ? '기존 공유기 대역' : '옮겨 갈 대역'}`;
@@ -717,11 +733,11 @@ function paintCause(k, st){   // 12-02: 2.4GHz(원인·버튼) + 5GHz(전파 사
   el.querySelector('.ownPct').textContent = Math.round(own) + '%';
   el.querySelector('.extPct').textContent = Math.round(ext) + '%';
 }
-async function act24(kind, btn){
+async function act(k, kind, btn){
   btn.disabled = true;
-  const gen = BANDS['24'].el.querySelector('.gen');
+  const gen = BANDS[k].el.querySelector('.gen');
   try {
-    const r = await fetch(SRV['24'] + '/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: btn.dataset.do || 'find', kind }) });
+    const r = await fetch(SRV[k] + '/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ do: btn.dataset.do || 'find', kind }) });
     const j = await r.json();
     if (!j.ok) gen.textContent = j.msg || '실행하지 못했어요';
   } catch { gen.textContent = '서버에 닿지 않아요'; }
